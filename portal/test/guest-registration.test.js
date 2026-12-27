@@ -21,8 +21,9 @@ test("approved guest registration is single-use and recovers safely from provisi
     const token = randomBytes(32).toString("base64url");
     const ownerId = `guest_${randomUUID()}`;
     await guests.insertOne({
-      _id: ownerId, ownerId, email: `${ownerId}@example.test`, approvalRequestId: "123456789012345678901234",
-      approvedAt: new Date(now), invitationExpiresAt: new Date(now + 7 * 24 * 60 * 60 * 1000),
+      _id: ownerId, ownerId, email: `${ownerId}@example.test`, approvalRequestId: randomBytes(12).toString("hex"),
+      approvedAt: new Date(now), invitationIssuedAt: new Date(now),
+      invitationExpiresAt: new Date(now + 7 * 24 * 60 * 60 * 1000),
       invitationHash: createHash("sha256").update(token).digest("hex"), status: "invited",
       ...overrides,
     });
@@ -59,6 +60,9 @@ test("approved guest registration is single-use and recovers safely from provisi
 
   for (const overrides of [
     { approvedAt: undefined },
+    { invitationIssuedAt: undefined },
+    { invitationIssuedAt: new Date(now + 1000) },
+    { approvedAt: new Date(now - 1000), invitationIssuedAt: new Date(now - 2000) },
     { invitationExpiresAt: new Date(now) },
     { invitationExpiresAt: new Date(now + 8 * 24 * 60 * 60 * 1000) },
     { status: "disabled" },

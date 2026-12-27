@@ -188,7 +188,7 @@ test("admin login, replay prevention, recovery, rate limiting and logout use iso
   assert.equal(storageResponse.status, 200);
   assert.equal(storageResponse.headers.get("cache-control"), "no-store");
   assert.deepEqual(await storageResponse.json(), { status: "private test metrics" });
-  assert.deepEqual(await (await inbox(cookie)).json(), { requests: [{ name: "test request" }] });
+  assert.deepEqual(await (await inbox(cookie)).json(), { requests: [{ name: "test request" }], deliveryEnabled: false });
   await accounts.updateOne({ _id: "admin" }, { $set: { status: "disabled" } });
   assert.equal((await admin(cookie)).status, 303);
   assert.equal((await storage(cookie)).status, 401);

@@ -75,11 +75,80 @@ async function loadInvitations() {
         }
       });
       card.append(label, draft, save, draftStatus);
+      if (request.approval) {
+        draft.disabled = true;
+        save.disabled = true;
+      }
+      const approvalStatus = document.createElement("p");
+      approvalStatus.setAttribute("role", "status");
+      const statuses = {
+        ready: "Approved. The invitation has not been sent.",
+        sending: "Sending or interrupted; the invitation may have been sent. Do not retry.",
+        accepted: "Invitation accepted by the mail server; delivery is not guaranteed.",
+        uncertain: "Delivery could not be confirmed; the invitation may have been sent. Do not retry.",
+        issue_failed: "No invitation was sent; issuance could not be completed.",
+      };
+      approvalStatus.textContent = request.approval ?
+        (statuses[request.approval.deliveryStatus] ?? "Approval status unavailable.") :
+        (data.deliveryEnabled ? "Not approved." : "Invitation approval and sending are not enabled.");
+      if (request.approval?.deliveryError === "email_in_use") {
+        approvalStatus.textContent = "No invitation was sent; this email already has an account or invitation.";
+      }
+      card.append(approvalStatus);
+      if (data.deliveryEnabled && !request.approval) {
+        const approve = document.createElement("button");
+        approve.type = "button";
+        approve.textContent = "Approve request";
+        approve.addEventListener("click", async () => {
+          if (draft.value !== savedMessage) {
+            draftStatus.textContent = "Save your message before approving.";
+            return;
+          }
+          if (!confirm(`Approve the request from ${request.email} with the saved message? No invitation will be sent yet.`)) return;
+          approve.disabled = true;
+          try {
+            const response = await fetch(`/admin/invitation-requests/${encodeURIComponent(request.id)}/approve`, {
+              method: "POST", headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ email: request.email, message: savedMessage }),
+            });
+            if (!response.ok) throw new Error("Approval not confirmed");
+            approvalStatus.textContent = statuses.ready;
+            draft.disabled = true;
+            save.disabled = true;
+            approve.hidden = true;
+            send.hidden = false;
+          } catch {
+            approvalStatus.textContent = "Approval could not be confirmed. Refresh the inbox before taking action.";
+          }
+        });
+        card.append(approve);
+      }
+      const send = document.createElement("button");
+      send.type = "button";
+      send.textContent = "Send invitation";
+      send.hidden = !data.deliveryEnabled || (request.approval?.deliveryStatus !== "ready");
+      send.addEventListener("click", async () => {
+        if (!confirm(`Send the approved invitation to ${request.email}?`)) return;
+        send.disabled = true;
+        approvalStatus.textContent = "Sending invitation...";
+        try {
+          const response = await fetch(`/admin/invitation-requests/${encodeURIComponent(request.id)}/send`, { method: "POST" });
+          if (!response.ok) {
+            const result = await response.json();
+            approvalStatus.textContent = result.error || "Delivery could not be confirmed. Refresh the inbox.";
+            return;
+          }
+          approvalStatus.textContent = statuses.accepted;
+        } catch {
+          approvalStatus.textContent = "Delivery could not be confirmed. Refresh the inbox before taking action.";
+        }
+      });
+      card.append(send);
       const remove = document.createElement("button");
       remove.type = "button";
       remove.textContent = "Delete request";
       remove.addEventListener("click", async () => {
-        if (!confirm("Permanently delete this invitation request and its draft?")) return;
+        if (!confirm("Permanently delete this request and its draft? This does not revoke an invitation or account.")) return;
         if ([...unsavedDrafts].some((item) => item !== draft) &&
             !confirm("Other drafts have unsaved changes. Discard them and refresh the inbox?")) return;
         remove.disabled = true;

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createStorageMonitor } from "../src/storage-monitor.js";
+import { createNodeMonitor, createStorageMonitor } from "../src/storage-monitor.js";
 
 const token = "a".repeat(43);
 const metrics = {
@@ -42,4 +42,32 @@ test("monitor rejects invalid credentials, upstream errors and invalid readings"
     const monitor = createStorageMonitor({ apiReadyUrl: "http://app/health/ready", token, fetchImpl: response });
     await assert.rejects(monitor());
   }
+});
+
+test("node monitor forwards only validated read-only aggregates", async () => {
+  const nodeMetrics = {
+    node: {
+      peerCount: 2, version: "0.43.2", startedAt: "2026-01-01T00:00:00.000Z",
+      bandwidth: { totalInBytes: 123, totalOutBytes: 456, rateInBytesPerSecond: 1.5, rateOutBytesPerSecond: 2 },
+      peerAddresses: ["private"],
+    },
+    pins: { pinned: 2, pinning: 1, deleting: 0, failedPending: 1, missingRoots: 0, extraRoots: 1 },
+  };
+  let payload = nodeMetrics;
+  const monitor = createNodeMonitor({
+    apiReadyUrl: "http://app:3000/health/ready", token,
+    fetchImpl: async (url, options) => {
+      assert.equal(url.href, "http://app:3000/admin/node");
+      assert.equal(options.headers.Authorization, `Bearer ${token}`);
+      assert.equal(options.redirect, "error");
+      return Response.json(payload);
+    },
+  });
+  const result = await monitor();
+  assert.equal(result.node.peerAddresses, undefined);
+  assert.deepEqual(result.pins, nodeMetrics.pins);
+  payload = { ...nodeMetrics, pins: { ...nodeMetrics.pins, failedPending: 2 } };
+  await assert.rejects(monitor(), /Invalid node monitoring statistics/);
+  payload = { ...nodeMetrics, node: { ...nodeMetrics.node, startedAt: "not a date" } };
+  await assert.rejects(monitor(), /Invalid node monitoring statistics/);
 });

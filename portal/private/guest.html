@@ -6,6 +6,7 @@
   <title>Artist account | Smitty's IPFS</title>
   <link rel="stylesheet" href="/style.css">
   <script src="/guest-account.js" defer></script>
+  <script src="/guest-dashboard.js" defer></script>
 </head>
 <body>
   <header class="masthead">
@@ -14,10 +15,53 @@
   <main>
     <section class="docs">
       <h1>Artist account</h1>
-      <p id="guest-account-status" role="status">Checking your account...</p>
-      <p>Pin management and API-token controls are still being built.</p>
-      <button id="guest-logout" type="button">Sign out</button>
+      <button id="guest-logout" type="button">Log out</button>
       <p id="guest-logout-result" role="status"></p>
+      <p id="guest-account-status" role="status">Checking your account...</p>
+      <h2>Storage</h2>
+      <p id="guest-quota" role="status">Checking your storage...</p>
+      <p class="detail">Your allowance is a logical pin quota; shared guest capacity and file-size limits may also apply. Keep independent backups of your work.</p>
+      <h2>Pin an existing CID</h2>
+      <form id="guest-pin-form">
+        <p><label for="guest-pin-cid">IPFS CID</label><br><input id="guest-pin-cid" name="cid" required maxlength="128" autocomplete="off"></p>
+        <p><label for="guest-pin-name">Name (optional)</label><br><input id="guest-pin-name" name="name" maxlength="255"></p>
+        <button type="submit">Pin CID</button>
+      </form>
+      <p id="guest-pin-result" role="status"></p>
+      <h2>Upload and pin a file</h2>
+      <p id="guest-upload-limit" class="detail">Checking the upload limit...</p>
+      <form id="guest-upload-form" enctype="multipart/form-data">
+        <p><label for="guest-upload-file">File</label><br><input id="guest-upload-file" name="file" type="file" required></p>
+        <p><label for="guest-upload-name">Name (optional)</label><br><input id="guest-upload-name" name="name" maxlength="255"></p>
+        <button type="submit">Upload and pin</button>
+      </form>
+      <p id="guest-upload-result" role="status"></p>
+      <h2>Your pins</h2>
+      <p id="guest-pins-status" role="status">Loading pins...</p>
+      <p id="guest-preview-note" class="detail">Preview links require a separately configured gateway.</p>
+      <div id="guest-pins"></div>
+      <p><button id="guest-pins-more" type="button" hidden>Load more pins</button> <button id="guest-pins-refresh" type="button">Refresh pins</button></p>
+      <h2>API tokens</h2>
+      <p>Tokens are for programs such as your NFT factory. Keep them private and revoke any token you no longer trust.</p>
+      <form id="guest-token-form">
+        <p><label for="guest-token-name">Token name</label><br><input id="guest-token-name" name="name" maxlength="100" required></p>
+        <fieldset>
+          <legend>Permissions</legend>
+          <label><input type="checkbox" name="scope" value="pins:read" checked> Read pins</label>
+          <label><input type="checkbox" name="scope" value="pins:write"> Pin and remove content</label>
+          <label><input type="checkbox" name="scope" value="tokens:manage"> Manage API tokens</label>
+        </fieldset>
+        <button type="submit">Create token</button>
+      </form>
+      <p id="guest-token-result" role="status"></p>
+      <div id="guest-token-secret" hidden>
+        <p>Copy this token now. It will not be shown again.</p>
+        <label for="guest-token-value">New API token</label>
+        <textarea id="guest-token-value" rows="2" readonly></textarea>
+      </div>
+      <p id="guest-tokens-status" role="status">Loading tokens...</p>
+      <div id="guest-tokens"></div>
+      <p><button id="guest-tokens-more" type="button" hidden>Load more tokens</button> <button id="guest-tokens-refresh" type="button">Refresh tokens</button></p>
     </section>
   </main>
   <footer>Smitty's IPFS pinning service</footer>

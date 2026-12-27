@@ -2,6 +2,7 @@
 .env
 .vscode
 /scratch
+/portal/private/zelle-qr.png
 nginx.conf
 Dockerfile
 docker-compose.yml

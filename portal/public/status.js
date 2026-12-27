@@ -3,10 +3,11 @@ async function updateStatus() {
   try {
     const response = await fetch("/status", { cache: "no-store" });
     const data = await response.json();
-    status.textContent = response.ok && data.status === "ready"
-      ? "Pinning service is responding."
-      : "Pinning service is currently unavailable.";
+    const ready = response.ok && data.status === "ready";
+    status.dataset.state = ready ? "ready" : "unavailable";
+    status.textContent = ready ? "Pinning service online" : "Pinning service unavailable";
   } catch {
+    status.dataset.state = "unavailable";
     status.textContent = "Unable to check service status.";
   }
 }

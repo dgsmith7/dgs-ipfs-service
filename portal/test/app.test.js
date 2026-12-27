@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { runInNewContext } from "node:vm";
 import { createApp } from "../src/app.js";
-import { createStorageMonitor } from "../src/storage-monitor.js";
+import { createNodeMonitor, createStorageMonitor } from "../src/storage-monitor.js";
 
 async function serve(t, fetchImpl, isDevelopment = false, options = {}) {
   const warnings = [];
@@ -37,6 +37,22 @@ test("dashboard storage requires a session and hides upstream failures", async (
   assert.equal(warnings.length, 1);
 });
 
+test("node monitoring requires an administrator session and hides upstream failures", async (t) => {
+  let calls = 0;
+  const { base, warnings } = await serve(t, async () => Response.json({ status: "ready" }), true, {
+    adminAuth: { session: async (token) => token === "valid" },
+    authOrigin: "http://localhost:3000",
+    nodeMonitor: async () => { calls++; throw new Error("private diagnostic"); },
+  });
+  assert.equal((await fetch(`${base}/admin/node`)).status, 401);
+  assert.equal(calls, 0);
+  const result = await fetch(`${base}/admin/node`, { headers: { Cookie: "smitty_session=valid" } });
+  assert.equal(result.status, 503);
+  assert.equal(result.headers.get("cache-control"), "no-store");
+  assert.deepEqual(await result.json(), { error: "Node monitoring unavailable" });
+  assert.equal(warnings.length, 1);
+});
+
 test("authenticated dashboard receives monitoring metrics without the server-side token", async (t) => {
   const token = "z".repeat(43);
   const metrics = {
@@ -64,16 +80,45 @@ test("authenticated dashboard receives monitoring metrics without the server-sid
   assert.deepEqual(await response.json(), metrics);
 });
 
+test("authenticated dashboard receives node metrics without the server-side token", async (t) => {
+  const token = "z".repeat(43);
+  const metrics = {
+    node: {
+      peerCount: 1, version: "0.43.2", startedAt: "2026-01-01T00:00:00.000Z",
+      bandwidth: { totalInBytes: 4, totalOutBytes: 5, rateInBytesPerSecond: 1, rateOutBytesPerSecond: 2 },
+    },
+    pins: { pinned: 1, pinning: 0, deleting: 0, failedPending: 0, missingRoots: 0, extraRoots: 1 },
+  };
+  const nodeMonitor = createNodeMonitor({
+    apiReadyUrl: "http://app:3000/health/ready", token,
+    fetchImpl: async (_url, options) => {
+      assert.equal(options.headers.Authorization, `Bearer ${token}`);
+      return Response.json({ ...metrics, token: "not for the browser" });
+    },
+  });
+  const { base } = await serve(t, async () => Response.json({ status: "ready" }), true, {
+    adminAuth: { session: async (value) => value === "valid" },
+    authOrigin: "http://localhost:3000",
+    nodeMonitor,
+  });
+  const response = await fetch(`${base}/admin/node`, { headers: { Cookie: "smitty_session=valid" } });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), metrics);
+});
+
 test("dashboard renders fresh readings and hides them after a failed refresh", async (t) => {
   const { base } = await serve(t, async () => Response.json({ status: "ready" }));
   const script = await (await fetch(`${base}/admin-dashboard.js`)).text();
   const elements = new Map([
     "storage-status", "storage-details", "refresh-storage", "admin-quota", "guest-quota",
     "repository-size", "volume-capacity", "upload-capacity",
-  ].map((id) => [id, { textContent: "", hidden: false, disabled: false }]));
-  elements.get("refresh-storage").addEventListener = (_event, callback) => {
-    elements.get("refresh-storage").click = callback;
-  };
+    "node-status", "node-details", "refresh-node", "node-connection", "node-peers", "node-version", "node-uptime",
+    "node-bandwidth", "node-traffic", "pin-completed", "pin-pending", "pin-failed", "pin-missing", "pin-extra",
+    "admin-quota-meter", "guest-quota-meter", "repository-meter", "volume-meter", "upload-meter",
+  ].map((id) => [id, { textContent: "", hidden: false, disabled: false, dataset: {} }]));
+  for (const id of ["refresh-storage", "refresh-node"]) {
+    elements.get(id).addEventListener = (_event, callback) => { elements.get(id).click = callback; };
+  }
   let available = true;
   const metrics = {
     quotas: { admin: { usedBytes: 1e9, capacityBytes: 6e9 }, guests: { usedBytes: 4e6, capacityBytes: 2e9 } },
@@ -83,19 +128,43 @@ test("dashboard renders fresh readings and hides them after a failed refresh", a
       "upload-filesystem": { usedPercent: 50, availableBytes: 10e9, totalBytes: 20e9 },
     },
   };
+  const nodeMetrics = {
+    node: {
+      peerCount: 0, version: "0.43.2", startedAt: "2026-01-01T00:00:00.000Z",
+      bandwidth: { totalInBytes: 100, totalOutBytes: 200, rateInBytesPerSecond: 1, rateOutBytesPerSecond: 2 },
+    },
+    pins: { pinned: 2, pinning: 1, deleting: 0, failedPending: 1, missingRoots: 0, extraRoots: 1 },
+  };
   runInNewContext(script, {
     document: { getElementById: (id) => elements.get(id) },
-    fetch: async () => available ? Response.json(metrics) : new Response(null, { status: 503 }),
+    fetch: async (url) => available ? Response.json(url === "/admin/node" ? nodeMetrics : metrics) : new Response(null, { status: 503 }),
   });
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(elements.get("storage-details").hidden, false);
   assert.equal(elements.get("admin-quota").textContent, "1.00 GB used of 6.00 GB");
   assert.equal(elements.get("guest-quota").textContent, "4.00 MB used of 2.00 GB");
   assert.match(elements.get("volume-capacity").textContent, /^75% used/);
+  assert.equal(elements.get("admin-quota-meter").value, 1 / 6);
+  assert.equal(elements.get("volume-meter").value, 0.75);
+  assert.equal(elements.get("upload-meter").value, 0.5);
+  assert.equal(elements.get("node-details").hidden, false);
+  assert.match(elements.get("node-connection").textContent, /no peers connected/);
+  assert.match(elements.get("node-status").textContent, /Attention/);
+  assert.equal(elements.get("node-status").dataset.state, "unavailable");
+  assert.equal(elements.get("pin-failed").textContent, "1");
+  metrics.quotas.admin.usedBytes = 7e9;
+  metrics.repository.storageTargetBytes = 0;
+  await elements.get("refresh-storage").click();
+  assert.equal(elements.get("admin-quota-meter").value, 1);
+  assert.match(elements.get("admin-quota").textContent, /7.00 GB used of 6.00 GB/);
+  assert.equal(elements.get("repository-meter").hidden, true);
   available = false;
   await elements.get("refresh-storage").click();
   assert.equal(elements.get("storage-details").hidden, true);
   assert.match(elements.get("storage-status").textContent, /unavailable/);
+  await elements.get("refresh-node").click();
+  assert.equal(elements.get("node-details").hidden, true);
+  assert.match(elements.get("node-status").textContent, /unavailable/);
 });
 
 test("public page uses the existing branding and a restrictive content security policy", async (t) => {
@@ -105,7 +174,8 @@ test("public page uses the existing branding and a restrictive content security 
   assert.match(page.headers.get("content-security-policy"), /script-src 'self'/);
   const html = await page.text();
   assert.match(html, /invitation/);
-  assert.match(html, /does not verify individual content/);
+  assert.doesNotMatch(html, /id="status"|Art &middot; IPFS &middot; Community|A small home for creative work/);
+  assert.match(html, /IPFS content is public/);
   const image = await fetch(`${base}/brand/smittys.png`);
   assert.equal(image.status, 200);
   assert.equal(image.headers.get("content-type"), "image/png");
@@ -113,9 +183,64 @@ test("public page uses the existing branding and a restrictive content security 
   assert.match(html, /href="\/api\.html"/);
   assert.match(html, /href="\/nodeinfo"/);
   assert.match(html, /href="\/request-invitation\.html"/);
+  assert.match(html, /href="\/guest-login\.html">Artist sign in/);
+  assert.match(html, /href="\/login\.html">Administrator sign in/);
   const disabled = await fetch(`${base}/invitation-requests`, { method: "POST" });
   assert.equal(disabled.status, 503);
   assert.equal((await disabled.json()).code, "not_enabled");
+});
+
+test("artist and administrator dashboards show their logout control near the top", async (t) => {
+  const { base } = await serve(t, async () => Response.json({ status: "ready" }), true, {
+    authOrigin: "http://localhost:3000",
+    adminAuth: { session: async (token) => token === "valid" },
+    guestAuth: { session: async (token) => token === "valid" ? { email: "artist@example.test" } : null },
+    guestRegistration: async () => {},
+  });
+  for (const [path, cookie, id] of [
+    ["/admin", "smitty_session=valid", "logout"],
+    ["/guest", "smitty_guest_session=valid", "guest-logout"],
+  ]) {
+    const response = await fetch(`${base}${path}`, { headers: { Cookie: cookie } });
+    assert.equal(response.status, 200);
+    const html = await response.text();
+    assert.match(html, new RegExp(`<h1>[^<]+</h1>\\s*<button id="${id}" type="button">Log out</button>`));
+    assert.equal(html.split(`id="${id}"`).length - 1, 1);
+    assert.match(html, new RegExp(`id="${id}-result" role="status"`));
+  }
+});
+
+test("artist and administrator logout return home only after a successful request", async (t) => {
+  const { base } = await serve(t, async () => Response.json({ status: "ready" }));
+  for (const [scriptPath, buttonId, resultId, logoutPath] of [
+    ["/logout.js", "logout", "logout-result", "/auth/logout"],
+    ["/guest-account.js", "guest-logout", "guest-logout-result", "/guest/logout"],
+  ]) {
+    const script = await (await fetch(`${base}${scriptPath}`)).text();
+    const button = { addEventListener(_event, listener) { this.click = listener; } };
+    const result = { textContent: "" };
+    const account = { textContent: "" };
+    const elements = new Map([[buttonId, button], [resultId, result], ["guest-account-status", account]]);
+    let destination;
+    let successful = false;
+    runInNewContext(script, {
+      document: { getElementById: (id) => elements.get(id) },
+      location: { assign: (value) => { destination = value; } },
+      fetch: async (url, options) => {
+        if (url === "/guest/me") return Response.json({ email: "artist@example.test" });
+        assert.equal(url, logoutPath);
+        assert.equal(options.method, "POST");
+        return new Response(null, { status: successful ? 200 : 503 });
+      },
+    });
+    await button.click({ currentTarget: button });
+    assert.equal(destination, undefined);
+    assert.equal(button.disabled, false);
+    assert.match(result.textContent, /sign out/i);
+    successful = true;
+    await button.click({ currentTarget: button });
+    assert.equal(destination, "/");
+  }
 });
 
 test("invitation form submits the requested context and reports a saved request", async (t) => {
@@ -221,16 +346,121 @@ test("invitation inbox renders untrusted messages as text and confirms deletion"
   assert.equal(status.textContent, "No invitation requests.");
 });
 
+test("invitation inbox requires separate approval and send confirmations", async (t) => {
+  const { base } = await serve(t, async () => Response.json({ status: "ready" }));
+  const script = await (await fetch(`${base}/admin-invitations.js`)).text();
+  function element() {
+    return {
+      children: [], textContent: "", disabled: false,
+      append(...items) { this.children.push(...items); },
+      replaceChildren() { this.children = []; },
+      addEventListener(_name, listener) { this.click = listener; },
+      setAttribute(name, value) { this[name] = value; },
+    };
+  }
+  const elements = new Map([
+    ["invitation-status", element()], ["invitation-list", element()], ["refresh-invitations", element()],
+  ]);
+  const calls = [];
+  let confirmed = false;
+  runInNewContext(script, {
+    document: {
+      getElementById: (id) => elements.get(id), createElement: () => element(),
+      createTextNode: (text) => ({ textContent: text }),
+    },
+    confirm: () => confirmed,
+    fetch: async (url, options = {}) => {
+      if (options.method) {
+        calls.push({ url, options });
+        return options.method === "PUT" || url.endsWith("/approve") ?
+          new Response(null, { status: 204 }) : Response.json({ status: "accepted" });
+      }
+      return Response.json({ deliveryEnabled: true, requests: [{
+        id: "0123456789abcdef01234567", name: "Artist", email: "artist@example.test",
+        context: "Hello", draftMessage: "Welcome", created: "2026-01-01T00:00:00Z", notification: "sent",
+        approval: null,
+      }] });
+    },
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  const card = elements.get("invitation-list").children[0];
+  const draft = card.children[6];
+  const approve = card.children[10];
+  const send = card.children[11];
+  await approve.click();
+  assert.equal(calls.length, 0);
+  draft.value = "Unsaved change";
+  confirmed = true;
+  await approve.click();
+  assert.equal(calls.length, 0);
+  assert.match(card.children[8].textContent, /Save your message/);
+  await card.children[7].click();
+  await approve.click();
+  assert.equal(calls[1].url, "/admin/invitation-requests/0123456789abcdef01234567/approve");
+  assert.deepEqual(JSON.parse(calls[1].options.body), { email: "artist@example.test", message: "Unsaved change" });
+  assert.equal(send.hidden, false);
+  assert.equal(calls.length, 2);
+  confirmed = false;
+  await send.click();
+  assert.equal(calls.length, 2);
+  confirmed = true;
+  await send.click();
+  assert.equal(calls[2].url, "/admin/invitation-requests/0123456789abcdef01234567/send");
+  assert.match(card.children[9].textContent, /not guaranteed/);
+});
+
+test("invitation delivery cannot be enabled without guest access and remains disabled by default", async (t) => {
+  assert.throws(() => createApp({
+    apiReadyUrl: "http://app:3000/health/ready", authOrigin: "http://localhost:3000",
+    adminAuth: {}, invitationRequests: {}, invitationDelivery: async () => {},
+  }), /requires administrator access, request intake, guest access, and the artist dashboard/);
+  let approved = false;
+  const { base } = await serve(t, async () => Response.json({ status: "ready" }), true, {
+    adminAuth: { session: async (token) => token === "valid" }, authOrigin: "http://localhost:3000",
+    invitationRequests: { async approve() { approved = true; }, async list() { return []; } },
+  });
+  const headers = { Cookie: "smitty_session=valid", Origin: "http://localhost:3000", "Content-Type": "application/json" };
+  const result = await fetch(`${base}/admin/invitation-requests/0123456789abcdef01234567/approve`, {
+    method: "POST", headers, body: JSON.stringify({ email: "artist@example.test", message: "" }),
+  });
+  assert.equal(result.status, 503);
+  assert.equal(approved, false);
+  const inbox = await fetch(`${base}/admin/invitation-requests`, { headers });
+  assert.equal((await inbox.json()).deliveryEnabled, false);
+});
+
 test("node info page presents identity and bounded status without private metrics", async (t) => {
   const { base } = await serve(t, async () => Response.json({ status: "ready" }));
   const page = await fetch(`${base}/nodeinfo`);
   assert.equal(page.status, 200);
   const html = await page.text();
   assert.match(html, /Node identity/);
-  assert.match(html, /Service status/);
-  assert.match(html, /does not verify individual content or independent copies/);
+  assert.match(html, /id="status"/);
+  assert.match(html, /Does not verify content or independent copies/);
+  assert.match(html, /href="\/donate\.html">Support Smitty's/);
   assert.doesNotMatch(html, /bandwidth|disk space/i);
   assert.equal((await fetch(`${base}/nodeinfo.js`)).status, 200);
+  const examples = await (await fetch(`${base}/api.html`)).text();
+  assert.match(examples, /href="\/donate\.html">Support Smitty's/);
+  assert.match(examples, /create an API token/);
+});
+
+test("status indicator reports online and unavailable states", async (t) => {
+  const { base } = await serve(t, async () => Response.json({ status: "ready" }));
+  const script = await (await fetch(`${base}/status.js`)).text();
+  for (const [response, expectedState, expectedText] of [
+    [Response.json({ status: "ready" }), "ready", "Pinning service online"],
+    [Response.json({ status: "unavailable" }, { status: 503 }), "unavailable", "Pinning service unavailable"],
+  ]) {
+    const status = { textContent: "", dataset: {} };
+    runInNewContext(script, {
+      document: { getElementById: () => status },
+      fetch: async () => response,
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(status.dataset.state, expectedState);
+    assert.equal(status.textContent, expectedText);
+  }
 });
 
 test("node identity is minimal and concurrent lookups are shared", async (t) => {

@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Voluntarily support Smitty's IPFS node and creative community.">
+  <title>Support Smitty's | Smitty's IPFS</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/donate.js" defer></script>
+</head>
+<body>
+  <header class="masthead">
+    <a href="/" aria-label="Smitty's home"><img src="/brand/smittys.png" alt="Smitty's IPFS pinning service and API" width="560" height="285"></a>
+    <nav aria-label="Main navigation"><a href="/">Home</a> &middot; <a href="/nodeinfo">Node info</a> &middot; <a href="/api.html">API examples</a></nav>
+  </header>
+  <main>
+    <article class="docs">
+      <h1>Support Smitty's</h1>
+      <p>Smitty's is a small, privately operated home for creative work on IPFS.
+        If you'd like to help cover its running costs, thank you for considering a donation.</p>
+      <p>Donations are entirely voluntary. They do not purchase storage, guarantee availability,
+        or affect invitations to the service.</p>
+      <p id="donation-status" role="status">Checking available donation options...</p>
+      <div class="donation-grid">
+        <section class="donation-card">
+          <h2>PayPal</h2>
+          <p>Contribute through PayPal.</p>
+          <p id="donation-paypal-empty">Details coming soon.</p>
+          <p><a id="donation-paypal" hidden target="_blank" rel="noopener noreferrer">Open PayPal in a new tab</a></p>
+        </section>
+        <section class="donation-card">
+          <h2>Zelle</h2>
+          <p>Use your bank's Zelle service to send a donation.</p>
+          <p id="donation-zelle-empty">Details coming soon.</p>
+          <div id="donation-zelle-details" hidden>
+            <img class="donation-qr" id="donation-zelle-qr" alt="Zelle donation QR code" width="192" height="192" hidden>
+            <div id="donation-zelle-copyable" hidden>
+              <p class="donation-value" id="donation-zelle"></p>
+              <button type="button" id="donation-zelle-copy">Copy Zelle details</button>
+            </div>
+            <p id="donation-zelle-result" role="status"></p>
+          </div>
+        </section>
+        <section class="donation-card">
+          <h2>Bitcoin</h2>
+          <p>Send BTC on the Bitcoin network only.</p>
+          <p id="donation-bitcoin-empty">Details coming soon.</p>
+          <div id="donation-bitcoin-details" hidden>
+            <img class="donation-qr" id="donation-bitcoin-qr" alt="Bitcoin address QR code for BTC on the Bitcoin network" width="192" height="192">
+            <p class="donation-value" id="donation-bitcoin"></p>
+            <button type="button" id="donation-bitcoin-copy">Copy BTC address</button>
+            <p id="donation-bitcoin-result" role="status"></p>
+          </div>
+        </section>
+        <section class="donation-card">
+          <h2>ETH on Ethereum mainnet</h2>
+          <p>Send ETH on Ethereum mainnet only.</p>
+          <p id="donation-ethereum-empty">Details coming soon.</p>
+          <div id="donation-ethereum-details" hidden>
+            <img class="donation-qr" id="donation-ethereum-qr" alt="Ethereum address QR code for ETH on Ethereum mainnet" width="192" height="192">
+            <p class="donation-value" id="donation-ethereum"></p>
+            <button type="button" id="donation-ethereum-copy">Copy Ethereum mainnet address</button>
+            <p id="donation-ethereum-result" role="status"></p>
+          </div>
+        </section>
+        <section class="donation-card">
+          <h2>ETH on Arbitrum One</h2>
+          <p>Send ETH on the Arbitrum One network only.</p>
+          <p id="donation-arbitrum-empty">Details coming soon.</p>
+          <div id="donation-arbitrum-details" hidden>
+            <img class="donation-qr" id="donation-arbitrum-qr" alt="Ethereum address QR code for ETH on Arbitrum One" width="192" height="192">
+            <p class="donation-value" id="donation-arbitrum"></p>
+            <button type="button" id="donation-arbitrum-copy">Copy Arbitrum One address</button>
+            <p id="donation-arbitrum-result" role="status"></p>
+          </div>
+        </section>
+      </div>
+      <p class="detail">Cryptocurrency QR codes contain the address only; they do not select a network.
+        Before sending, verify the recipient and network in your payment app or wallet.
+        Cryptocurrency transfers may be irreversible.</p>
+      <noscript><p>Enable JavaScript to view the available donation details.</p></noscript>
+      <p>Thank you for supporting independent art and the IPFS community.</p>
+    </article>
+  </main>
+  <footer>Smitty's IPFS pinning service</footer>
+</body>
+</html>

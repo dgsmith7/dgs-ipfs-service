@@ -1,6 +1,8 @@
 import { Router, json } from "express";
 import { fileURLToPath } from "node:url";
 import { InvitationRequestError } from "./invitation-requests.js";
+import { InvitationDeliveryError } from "./invitation-delivery.js";
+import { GuestManagementError } from "./guest-management.js";
 
 const adminPage = fileURLToPath(new URL("../private/admin.html", import.meta.url));
 
@@ -13,7 +15,7 @@ export function validateAuthOrigin(origin, isDevelopment) {
   }
 }
 
-export function createAuthRoutes({ auth, origin, isDevelopment, logger, storageMonitor, invitationRequests }) {
+export function createAuthRoutes({ auth, origin, isDevelopment, logger, storageMonitor, nodeMonitor, invitationRequests, invitationDelivery, guestManagement }) {
   validateAuthOrigin(origin, isDevelopment);
   const cookieName = isDevelopment ? "smitty_session" : "__Host-smitty_session";
   const cookieOptions = { httpOnly: true, secure: !isDevelopment, sameSite: "strict", path: "/" };
@@ -71,14 +73,99 @@ export function createAuthRoutes({ auth, origin, isDevelopment, logger, storageM
       return res.status(503).json({ error: "Storage monitoring unavailable" });
     }
   });
+  router.get("/admin/node", async (req, res) => {
+    try {
+      if (!await auth.session(getToken(req))) return res.status(401).json({ error: "Administrator session required" });
+      if (!nodeMonitor) return res.status(503).json({ error: "Node monitoring is not configured" });
+      return res.json(await nodeMonitor());
+    } catch (error) {
+      logger.error("Administrator node monitoring failed", error);
+      return res.status(503).json({ error: "Node monitoring unavailable" });
+    }
+  });
+  function managementError(error, res) {
+    if (error instanceof GuestManagementError) return res.status(error.status).json({ error: error.message });
+    logger.error("Guest management operation failed", error);
+    return res.status(503).json({ error: "The change could not be confirmed. Refresh and retry." });
+  }
+  router.get("/admin/guests", async (req, res) => {
+    try {
+      if (!await auth.session(getToken(req))) return res.status(401).json({ error: "Administrator session required" });
+      if (!guestManagement) return res.status(503).json({ error: "Guest management is not configured" });
+      return res.json(await guestManagement.list(req.query.before));
+    } catch (error) { return managementError(error, res); }
+  });
+  router.put("/admin/guests/:ownerId/access", sameOrigin, requireJson, json({ limit: "4kb" }), async (req, res) => {
+    try {
+      if (!await auth.session(getToken(req))) return res.status(401).json({ error: "Administrator session required" });
+      if (!guestManagement) return res.status(503).json({ error: "Guest management is not configured" });
+      if (!req.body || typeof req.body !== "object" || Array.isArray(req.body) ||
+          Object.keys(req.body).length !== 1 || !Object.hasOwn(req.body, "action")) {
+        return res.status(400).json({ error: "Invalid guest access request" });
+      }
+      await guestManagement.changeAccess(req.params.ownerId, req.body.action);
+      return res.status(204).end();
+    } catch (error) { return managementError(error, res); }
+  });
+  router.put("/admin/guests/:ownerId/quota", sameOrigin, requireJson, json({ limit: "4kb" }), async (req, res) => {
+    try {
+      if (!await auth.session(getToken(req))) return res.status(401).json({ error: "Administrator session required" });
+      if (!guestManagement) return res.status(503).json({ error: "Guest management is not configured" });
+      if (!req.body || typeof req.body !== "object" || Array.isArray(req.body) ||
+          Object.keys(req.body).length !== 2 ||
+          !Object.hasOwn(req.body, "expectedBytes") || !Object.hasOwn(req.body, "capacityBytes")) {
+        return res.status(400).json({ error: "Invalid guest quota request" });
+      }
+      await guestManagement.changeQuota(req.params.ownerId, req.body.expectedBytes, req.body.capacityBytes);
+      return res.status(204).end();
+    } catch (error) { return managementError(error, res); }
+  });
+  router.use("/admin/guests", (error, _req, res, next) => {
+    if (error.type === "entity.too.large") return res.status(413).json({ error: "Request is too large" });
+    if (error.type === "entity.parse.failed") return res.status(400).json({ error: "Invalid request" });
+    next(error);
+  });
   router.get("/admin/invitation-requests", async (req, res) => {
     try {
       if (!await auth.session(getToken(req))) return res.status(401).json({ error: "Administrator session required" });
       if (!invitationRequests) return res.status(503).json({ error: "Invitation requests are not configured" });
-      return res.json({ requests: await invitationRequests.list() });
+      return res.json({ requests: await invitationRequests.list(), deliveryEnabled: Boolean(invitationDelivery) });
     } catch (error) {
       logger.error("Invitation inbox unavailable", error);
       return res.status(503).json({ error: "Invitation inbox unavailable" });
+    }
+  });
+  router.post("/admin/invitation-requests/:id/approve", sameOrigin, requireJson, json({ limit: "12kb" }), async (req, res) => {
+    try {
+      if (!await auth.session(getToken(req))) return res.status(401).json({ error: "Administrator session required" });
+      if (!invitationRequests || !invitationDelivery) return res.status(503).json({ error: "Invitation approval is not enabled" });
+      const value = req.body;
+      if (!value || typeof value !== "object" || Array.isArray(value) ||
+          Object.keys(value).length !== 2 || typeof value.email !== "string" ||
+          typeof value.message !== "string" || value.message.length > 2000) {
+        return res.status(400).json({ error: "Invalid approval details" });
+      }
+      if (!await invitationRequests.approve(req.params.id, value)) return res.status(404).json({ error: "Request not found" });
+      return res.status(204).end();
+    } catch (error) {
+      if (error instanceof InvitationRequestError) return res.status(error.status).json({ error: error.message });
+      logger.error("Invitation approval failed");
+      return res.status(503).json({ error: "Approval could not be confirmed; refresh the inbox" });
+    }
+  }, (error, _req, res, next) => {
+    if (error.type === "entity.too.large") return res.status(413).json({ error: "Request is too large" });
+    if (error.type === "entity.parse.failed") return res.status(400).json({ error: "Invalid request" });
+    next(error);
+  });
+  router.post("/admin/invitation-requests/:id/send", sameOrigin, async (req, res) => {
+    try {
+      if (!await auth.session(getToken(req))) return res.status(401).json({ error: "Administrator session required" });
+      if (!invitationDelivery) return res.status(503).json({ error: "Invitation delivery is not enabled" });
+      return res.json(await invitationDelivery(req.params.id));
+    } catch (error) {
+      if (error instanceof InvitationDeliveryError) return res.status(error.status).json({ error: error.message });
+      logger.error("Invitation delivery state could not be confirmed");
+      return res.status(503).json({ error: "Delivery could not be confirmed; refresh the inbox before taking action" });
     }
   });
   router.put("/admin/invitation-requests/:id/draft", sameOrigin, requireJson, json({ limit: "12kb" }), async (req, res) => {

@@ -1,4 +1,5 @@
 import { ObjectId } from "mongodb";
+import { randomUUID } from "node:crypto";
 
 export class InvitationRequestError extends Error {
   constructor(message, status) {
@@ -70,6 +71,10 @@ export function createInvitationRequests({ requests, sendNotification, logger, c
       created: record.createdAt, notification: record.notification,
       notificationFailedAt: record.notificationFailedAt ?? null,
       draftMessage: record.draftMessage ?? "",
+      approval: record.approval ? {
+        deliveryStatus: record.approval.deliveryStatus,
+        deliveryError: record.approval.deliveryError ?? null,
+      } : null,
     }));
   }
 
@@ -82,12 +87,46 @@ export function createInvitationRequests({ requests, sendNotification, logger, c
     const update = value.message === ""
       ? { $unset: { draftMessage: "" } }
       : { $set: { draftMessage: value.message } };
-    return (await requests.updateOne({ _id: new ObjectId(id) }, update)).matchedCount === 1;
+    return (await requests.updateOne({ _id: new ObjectId(id), approval: { $exists: false } }, update)).matchedCount === 1;
+  }
+
+  async function approve(id, expected) {
+    if (typeof id !== "string" || !/^[a-f\d]{24}$/i.test(id)) return false;
+    const _id = new ObjectId(id);
+    const request = await requests.findOne({ _id });
+    if (!request) return false;
+    if (request.approval) throw new InvitationRequestError("This request has already been approved.", 409);
+    if (!validInvitationEmail(request.email) ||
+        (request.draftMessage !== undefined &&
+         (typeof request.draftMessage !== "string" || request.draftMessage.length > 2000))) {
+      throw new InvitationRequestError("The request cannot be approved; its saved details are invalid.", 409);
+    }
+    if (expected && (expected.email !== request.email || expected.message !== (request.draftMessage ?? ""))) {
+      throw new InvitationRequestError("The request changed; refresh the inbox before approving it.", 409);
+    }
+
+    const approval = {
+      ownerId: `guest_${randomUUID()}`,
+      email: request.email,
+      message: request.draftMessage ?? "",
+      approvedAt: new Date(clock()),
+      deliveryStatus: "ready",
+    };
+    const result = await requests.updateOne({
+      _id, approval: { $exists: false }, email: request.email,
+      draftMessage: request.draftMessage === undefined ? { $exists: false } : request.draftMessage,
+    }, { $set: { approval } });
+    if (result.matchedCount !== 1) {
+      throw new InvitationRequestError("The request changed; refresh the inbox before approving it.", 409);
+    }
+    return approval;
   }
 
   async function remove(id) {
     if (typeof id !== "string" || !/^[a-f\d]{24}$/i.test(id)) return false;
-    return (await requests.deleteOne({ _id: new ObjectId(id) })).deletedCount === 1;
+    return (await requests.deleteOne({
+      _id: new ObjectId(id), "approval.deliveryStatus": { $ne: "sending" },
+    })).deletedCount === 1;
   }
 
   async function processNotifications() {
@@ -122,5 +161,5 @@ export function createInvitationRequests({ requests, sendNotification, logger, c
     void processNotifications().catch(() => logger.error("Invitation notification queue could not be processed"));
   }
 
-  return { submit, list, saveDraft, remove, processNotifications, triggerNotifications };
+  return { submit, list, saveDraft, approve, remove, processNotifications, triggerNotifications };
 }

@@ -4,10 +4,11 @@ import { fileURLToPath } from "node:url";
 import { validateAuthOrigin } from "./auth-routes.js";
 import { createRequestLimiter } from "./invitation-requests.js";
 import { GuestRegistrationError } from "./guest-registration.js";
+import { GuestDashboardError } from "./guest-dashboard.js";
 
 const guestPage = fileURLToPath(new URL("../private/guest.html", import.meta.url));
 
-export function createGuestRoutes({ auth, register, origin, isDevelopment, trustProxy, logger }) {
+export function createGuestRoutes({ auth, register, dashboard, origin, isDevelopment, trustProxy, logger }) {
   validateAuthOrigin(origin, isDevelopment);
   const router = Router();
   const cookieName = isDevelopment ? "smitty_guest_session" : "__Host-smitty_guest_session";
@@ -41,6 +42,23 @@ export function createGuestRoutes({ auth, register, origin, isDevelopment, trust
   function requireJson(req, res, next) {
     if (!req.is("application/json")) return res.status(415).json({ error: "JSON required" });
     next();
+  }
+  async function requireDashboard(req, res, next) {
+    try {
+      const guest = await auth.session(getToken(req));
+      if (!guest) return res.status(401).json({ error: "Guest session required" });
+      if (!dashboard) return res.status(503).json({ error: "Artist dashboard is not configured" });
+      req.guest = guest;
+      next();
+    } catch {
+      logger.error("Guest dashboard session check failed");
+      return res.status(503).json({ error: "Artist dashboard unavailable" });
+    }
+  }
+  function dashboardError(error, res) {
+    if (error instanceof GuestDashboardError) return res.status(error.status).json({ error: error.message });
+    logger.error("Guest dashboard operation failed");
+    return res.status(503).json({ error: "The operation could not be confirmed. Check your account before retrying." });
   }
   router.use("/guest", (_req, res, next) => {
     res.set("Cache-Control", "no-store");
@@ -88,6 +106,44 @@ export function createGuestRoutes({ auth, register, origin, isDevelopment, trust
       logger.error("Guest session check failed", error);
       return res.status(503).json({ error: "Guest access unavailable" });
     }
+  });
+  router.get("/guest/dashboard/config", requireDashboard, (_req, res) => {
+    res.json({ gatewayOrigin: dashboard.gateway, maxUploadBytes: dashboard.maxUploadBytes });
+  });
+  router.get("/guest/dashboard/account", requireDashboard, async (req, res) => {
+    try { return res.json(await dashboard.account(req.guest.ownerId)); }
+    catch (error) { return dashboardError(error, res); }
+  });
+  router.get("/guest/dashboard/pins", requireDashboard, async (req, res) => {
+    try { return res.json(await dashboard.pins(req.guest.ownerId, req.query.before)); }
+    catch (error) { return dashboardError(error, res); }
+  });
+  router.post("/guest/dashboard/pins", sameOrigin, requireDashboard, requireJson, json({ limit: "4kb" }), async (req, res) => {
+    try { return res.status(202).json(await dashboard.addPin(req.guest.ownerId, req.body)); }
+    catch (error) { return dashboardError(error, res); }
+  });
+  router.post("/guest/dashboard/upload", sameOrigin, requireDashboard, async (req, res) => {
+    try {
+      return res.status(202).json(await dashboard.upload(
+        req.guest.ownerId, req, req.get("content-type"), req.get("content-length"),
+      ));
+    } catch (error) { return dashboardError(error, res); }
+  });
+  router.delete("/guest/dashboard/pins/:id", sameOrigin, requireDashboard, async (req, res) => {
+    try { return res.status(202).json(await dashboard.removePin(req.guest.ownerId, req.params.id)); }
+    catch (error) { return dashboardError(error, res); }
+  });
+  router.get("/guest/dashboard/tokens", requireDashboard, async (req, res) => {
+    try { return res.json(await dashboard.tokens(req.guest.ownerId, req.query.before)); }
+    catch (error) { return dashboardError(error, res); }
+  });
+  router.post("/guest/dashboard/tokens", sameOrigin, requireDashboard, requireJson, json({ limit: "4kb" }), async (req, res) => {
+    try { return res.status(201).json(await dashboard.createToken(req.guest.ownerId, req.body)); }
+    catch (error) { return dashboardError(error, res); }
+  });
+  router.delete("/guest/dashboard/tokens/:id", sameOrigin, requireDashboard, async (req, res) => {
+    try { await dashboard.revokeToken(req.guest.ownerId, req.params.id); return res.status(204).end(); }
+    catch (error) { return dashboardError(error, res); }
   });
   router.get("/guest", async (req, res) => {
     try {

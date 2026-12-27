@@ -6,27 +6,22 @@
   <meta name="description" content="Smitty's private IPFS pinning service for art and creative projects.">
   <title>Smitty's IPFS Pinning Service</title>
   <link rel="stylesheet" href="/style.css">
-  <script src="/status.js" defer></script>
 </head>
 <body>
   <header class="masthead">
     <img src="/brand/smittys.png" alt="Smitty's IPFS pinning service and API" width="560" height="285">
-    <nav aria-label="Main navigation"><a href="/nodeinfo">Node info</a> &middot; <a href="/api.html">API examples</a></nav>
+    <nav aria-label="Main navigation">
+      <a href="/nodeinfo">Node info</a> &middot; <a href="/api.html">API examples</a> &middot;
+      <a href="/donate.html">Support Smitty's</a> &middot; <a href="/guest-login.html">Artist sign in</a> &middot;
+      <a href="/login.html">Administrator sign in</a>
+    </nav>
   </header>
   <main>
     <section class="intro">
-      <p class="eyebrow">Art &middot; IPFS &middot; Community</p>
-      <h1>A small home for creative work on IPFS.</h1>
+      <h1 class="visually-hidden">Smitty's IPFS Pinning Service</h1>
       <p>Smitty's is a privately operated node supporting generative art and other creative projects.
         Pinning is available to a small community by invitation.</p>
       <p><a href="/request-invitation.html">Request an invitation</a></p>
-    </section>
-    <section class="status-card" aria-labelledby="status-title">
-      <h2 id="status-title">Service status</h2>
-      <p id="status" role="status">Checking service status...</p>
-      <p class="detail">This checks the pinning API and its MongoDB and Kubo dependencies.
-        It does not verify individual content or independent copies.</p>
-      <noscript><p>Enable JavaScript to check the current status.</p></noscript>
     </section>
     <p class="note">IPFS content is public. Keep your own backups and independent copies of important work.</p>
   </main>

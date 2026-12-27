@@ -9,6 +9,7 @@
   <script src="/status.js" defer></script>
   <script src="/admin-dashboard.js" defer></script>
   <script src="/admin-invitations.js" defer></script>
+  <script src="/admin-guests.js" defer></script>
 </head>
 <body>
   <header class="masthead">
@@ -17,37 +18,64 @@
   <main>
     <section class="docs">
       <h1>Administrator dashboard</h1>
+      <button id="logout" type="button">Log out</button>
+      <p id="logout-result" role="status"></p>
       <h2>Service</h2>
-      <p id="status" role="status">Checking service status...</p>
+      <p id="status" class="status-indicator" data-state="checking" role="status">Checking service status...</p>
+      <h2>Node activity and pin health</h2>
+      <p id="node-status" class="status-indicator" data-state="checking" role="status">Checking node activity...</p>
+      <div id="node-details" hidden>
+        <dl class="dashboard-metrics">
+          <div><dt>Kubo connection</dt><dd id="node-connection" class="status-indicator" data-state="checking"></dd></div>
+          <div><dt>Connected peers</dt><dd id="node-peers" class="metric-number"></dd></div>
+          <div><dt>Kubo version</dt><dd id="node-version"></dd></div>
+          <div><dt>Kubo uptime</dt><dd id="node-uptime"></dd></div>
+          <div><dt>Bandwidth in / out</dt><dd id="node-bandwidth"></dd></div>
+          <div><dt>Traffic since Kubo started</dt><dd id="node-traffic"></dd></div>
+          <div><dt>Completed pin records</dt><dd id="pin-completed" class="metric-number"></dd></div>
+          <div><dt>Operations in progress</dt><dd id="pin-pending"></dd></div>
+          <div><dt>Pending operations with a failed attempt</dt><dd id="pin-failed" class="metric-number"></dd></div>
+          <div><dt>Recorded roots missing a recursive pin</dt><dd id="pin-missing" class="metric-number"></dd></div>
+          <div><dt>Other recursive roots</dt><dd id="pin-extra" class="metric-number"></dd></div>
+        </dl>
+        <p class="detail">Pin readings are snapshots and can change during an operation. Other roots may be normal Kubo or previously existing pins; do not remove them based on this count. A recursive pin record does not verify every block.</p>
+        <p class="detail">Failed attempts are counted only while a recorded pin or removal remains pending. Earlier failures and failures before an operation is recorded are not included. Check the service logs and investigate pending failures.</p>
+        <p class="detail">Independent copies: not monitored. IPFS cannot reliably count all copies; connected peers and discovered providers do not prove complete, independently retained copies.</p>
+      </div>
+      <p><button id="refresh-node" type="button">Refresh node activity</button></p>
       <h2>Storage</h2>
       <p id="storage-status" role="status">Checking storage...</p>
       <div id="storage-details" hidden>
         <h3>Pin quotas</h3>
         <dl class="dashboard-metrics">
-          <div><dt>My pins</dt><dd id="admin-quota"></dd></div>
-          <div><dt>All guest pins</dt><dd id="guest-quota"></dd></div>
+          <div><dt>My pins</dt><dd id="admin-quota"></dd><dd><meter id="admin-quota-meter" min="0" max="1" value="0" aria-label="My pin quota used"></meter></dd></div>
+          <div><dt>All guest pins</dt><dd id="guest-quota"></dd><dd><meter id="guest-quota-meter" min="0" max="1" value="0" aria-label="Guest pin quota used"></meter></dd></div>
         </dl>
         <h3>Kubo repository</h3>
         <dl class="dashboard-metrics">
-          <div><dt>Repository size / configured target</dt><dd id="repository-size"></dd></div>
+          <div><dt>Repository size / configured target</dt><dd id="repository-size"></dd><dd><meter id="repository-meter" min="0" max="1" value="0" aria-label="Repository size relative to configured target"></meter></dd></div>
         </dl>
         <h3>Filesystem capacity</h3>
         <dl class="dashboard-metrics">
-          <div><dt>Kubo volume</dt><dd id="volume-capacity"></dd></div>
-          <div><dt>Upload filesystem</dt><dd id="upload-capacity"></dd></div>
+          <div><dt>Kubo volume</dt><dd id="volume-capacity"></dd><dd><meter id="volume-meter" min="0" max="1" value="0" aria-label="Kubo volume used"></meter></dd></div>
+          <div><dt>Upload filesystem</dt><dd id="upload-capacity"></dd><dd><meter id="upload-meter" min="0" max="1" value="0" aria-label="Upload filesystem used"></meter></dd></div>
         </dl>
         <p class="detail">Quota usage is logical pin accounting. Filesystem usage is physical capacity unavailable to the service; it can differ from both quotas and the Kubo repository size. The repository target is not a hard disk limit.</p>
       </div>
       <p><button id="refresh-storage" type="button">Refresh storage</button></p>
       <h2>Invitation requests</h2>
-      <p>Review requests and save a personal message draft here. Saving a draft does not approve the request or send an invitation; approval and sending are not available yet.</p>
+      <p>Review each request and save your personal message before approving it. Approval and sending are separate actions; saving a draft does neither.</p>
       <p id="invitation-status" role="status">Checking invitation requests...</p>
       <div id="invitation-list"></div>
       <p><button id="refresh-invitations" type="button">Refresh requests</button></p>
+      <h2>Artist accounts</h2>
+      <p>Holding an account suspends its portal and API access while keeping its pins. Existing API tokens work again when access is restored; the artist must sign in again.</p>
+      <p class="detail">Individual quotas share the guest storage budget and do not reserve disk space. Lowering a quota does not remove existing pins.</p>
+      <p id="admin-guests-status" role="status">Checking artist accounts...</p>
+      <div id="admin-guests"></div>
+      <p><button id="admin-guests-more" type="button" hidden>Load more artists</button> <button id="admin-guests-refresh" type="button">Refresh artists</button></p>
       <h2>Account</h2>
       <p>If you used a backup code because you lost your authenticator, keep your remaining codes safe. Administrator recovery requires the private server command; it is not available in this dashboard.</p>
-      <button id="logout" type="button">Sign out</button>
-      <p id="logout-result" role="status"></p>
     </section>
   </main>
   <footer>Smitty's IPFS pinning service</footer>

@@ -2,23 +2,35 @@ import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import express from "express";
 import helmet from "helmet";
+import QRCode from "qrcode";
 import { createAuthRoutes } from "./auth-routes.js";
 import { createInvitationRoutes } from "./invitation-routes.js";
 import { createGuestRoutes } from "./guest-routes.js";
+import { donationOptions } from "./donations.js";
 
 const publicDir = fileURLToPath(new URL("../public/", import.meta.url));
 const defaultBrandImage = fileURLToPath(new URL("../../public/images/smittys.png", import.meta.url));
 
 export function createApp({
   apiReadyUrl, brandImagePath = defaultBrandImage, fetchImpl = fetch, logger = console,
-  isDevelopment = process.env.NODE_ENV === "development", adminAuth, authOrigin, storageMonitor,
-  invitationRequests, invitationTrustProxy = false, guestAuth, guestRegistration,
+  isDevelopment = process.env.NODE_ENV === "development", adminAuth, authOrigin, storageMonitor, nodeMonitor,
+  invitationRequests, invitationDelivery, invitationTrustProxy = false, guestAuth, guestRegistration, guestDashboard, guestManagement,
+  donations = donationOptions(), zelleQr = null,
 }) {
   if (invitationRequests && (!adminAuth || !authOrigin)) {
     throw new Error("Invitation requests require administrator authentication");
   }
   if ((guestAuth || guestRegistration) && (!guestAuth || !guestRegistration || !authOrigin)) {
     throw new Error("Guest access requires authentication, registration, and an exact portal origin");
+  }
+  if (guestDashboard && (!guestAuth || !guestRegistration)) {
+    throw new Error("Guest dashboard requires guest authentication and registration");
+  }
+  if (guestManagement && (!adminAuth || !guestAuth || !guestRegistration)) {
+    throw new Error("Guest management requires administrator and guest access");
+  }
+  if (invitationDelivery && (!adminAuth || !invitationRequests || !guestAuth || !guestRegistration || !guestDashboard)) {
+    throw new Error("Invitation delivery requires administrator access, request intake, guest access, and the artist dashboard");
   }
   const readyUrl = new URL(apiReadyUrl);
   if (!["http:", "https:"].includes(readyUrl.protocol) || readyUrl.username || readyUrl.password) {
@@ -94,10 +106,11 @@ export function createApp({
     strictTransportSecurity: isDevelopment ? false : undefined,
   }));
   if (adminAuth) app.use(createAuthRoutes({
-    auth: adminAuth, origin: authOrigin, isDevelopment, logger, storageMonitor, invitationRequests,
+    auth: adminAuth, origin: authOrigin, isDevelopment, logger, storageMonitor, nodeMonitor, invitationRequests, invitationDelivery, guestManagement,
   }));
   if (guestAuth) app.use(createGuestRoutes({
-    auth: guestAuth, register: guestRegistration, origin: authOrigin, isDevelopment, trustProxy: invitationTrustProxy, logger,
+    auth: guestAuth, register: guestRegistration, dashboard: guestDashboard,
+    origin: authOrigin, isDevelopment, trustProxy: invitationTrustProxy, logger,
   }));
   app.use(createInvitationRoutes({
     requests: invitationRequests, origin: authOrigin, trustProxy: invitationTrustProxy, logger,
@@ -111,6 +124,21 @@ export function createApp({
     res.set("Cache-Control", "no-store").status(result.peerId ? 200 : 503).json(result);
   });
   app.get("/nodeinfo", (_req, res) => res.sendFile(join(publicDir, "nodeinfo.html")));
+  app.get("/donation-options", (_req, res) => res.set("Cache-Control", "no-store")
+    .json({ ...donations, zelleQr: Boolean(zelleQr) }));
+  app.get("/donation-qr/:method", async (req, res) => {
+    res.set("Cache-Control", "no-store");
+    if (req.params.method === "zelle" && zelleQr) return res.type("png").send(zelleQr);
+    const address = ["bitcoin", "ethereum", "arbitrum"].includes(req.params.method) && donations[req.params.method];
+    if (!address) return res.status(404).json({ error: "Donation option unavailable" });
+    try {
+      const image = await QRCode.toBuffer(address, { type: "png", errorCorrectionLevel: "M", margin: 4, width: 320 });
+      return res.type("png").send(image);
+    } catch (error) {
+      logger.error("Donation QR code generation failed", error);
+      return res.status(503).json({ error: "Donation QR code unavailable" });
+    }
+  });
   app.get("/brand/smittys.png", (_req, res) => res.sendFile(brandImagePath));
   app.use(express.static(publicDir, { index: "index.html" }));
   return app;

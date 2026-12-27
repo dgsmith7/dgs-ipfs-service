@@ -46,6 +46,90 @@ test("notification mail uses authenticated TLS and contains no request details",
   await assert.rejects(rejected.send(), /not accepted/);
 });
 
+test("guest invitation mail uses a private registration fragment and validates delivery inputs", async () => {
+  const env = {
+    PORTAL_SMTP_HOST: "smtp.example.test", PORTAL_SMTP_PORT: "587", PORTAL_SMTP_SECURE: "false",
+    PORTAL_SMTP_USERNAME: "test", PORTAL_SMTP_PASSWORD: "test",
+    PORTAL_SMTP_FROM: "sender@example.test", PORTAL_NOTIFY_TO: "owner@example.test",
+  };
+  const sent = [];
+  let accepted = ["Artist@example.test"];
+  const mailer = createInvitationMailer(env, () => ({
+    async sendMail(mail) { sent.push(mail); return { accepted }; },
+  }));
+  const issued = {
+    email: "Artist@example.test", message: "Welcome to Smitty's!",
+    invitation: "a".repeat(43), invitationExpiresAt: new Date(Date.now() + 60000),
+  };
+  await mailer.sendGuestInvitation(issued, { origin: "https://portal.example.test" });
+  assert.equal(sent[0].to, issued.email);
+  assert.match(sent[0].text, /Welcome to Smitty's!/);
+  assert.match(sent[0].text, /used once/);
+  assert.ok(sent[0].text.includes(`https://portal.example.test/guest-register.html#${issued.invitation}`));
+  assert.equal("html" in sent[0], false);
+  await assert.rejects(mailer.sendGuestInvitation(issued, { origin: "http://portal.example.test" }), /HTTPS/);
+  await assert.rejects(mailer.sendGuestInvitation({ ...issued, email: "a@example.test\nBcc: other@example.test" }, {
+    origin: "https://portal.example.test",
+  }), /Invalid guest invitation/);
+  await assert.rejects(mailer.sendGuestInvitation({ ...issued, invitationExpiresAt: new Date(0) }, {
+    origin: "https://portal.example.test",
+  }), /Invalid guest invitation/);
+  assert.equal(sent.length, 1);
+  accepted = ["other@example.test"];
+  await assert.rejects(mailer.sendGuestInvitation(issued, { origin: "https://portal.example.test" }), /not accepted/);
+});
+
+test("explicit approval captures one request without sending or granting access", {
+  skip: !process.env.TEST_MONGO_URI, timeout: 15000,
+}, async (t) => {
+  const uri = process.env.TEST_MONGO_URI;
+  if (!["127.0.0.1", "localhost"].includes(new URL(uri).hostname)) throw new Error("Test MongoDB must be isolated and local");
+  const client = new MongoClient(uri);
+  await client.connect();
+  const db = client.db(`copilot_portal_test_${randomUUID().replaceAll("-", "")}`);
+  t.after(async () => { await db.dropDatabase(); await client.close(); });
+  const requests = db.collection("invitation_requests");
+  let sends = 0;
+  const now = Date.now();
+  const inbox = createInvitationRequests({
+    requests, clock: () => now, logger: { error() {} },
+    async sendNotification() { sends++; },
+  });
+  await inbox.submit({ name: "Artist", email: "Artist@example.test", context: "We met through art." });
+  const request = await requests.findOne({});
+  const id = request._id.toString();
+  assert.equal(await inbox.saveDraft(id, { message: "Welcome!" }), true);
+  assert.equal(await inbox.approve("invalid"), false);
+  assert.equal(await inbox.approve("123456789012345678901234"), false);
+
+  const results = await Promise.allSettled([inbox.approve(id), inbox.approve(id)]);
+  assert.equal(results.filter((result) => result.status === "fulfilled").length, 1);
+  assert.equal(results.find((result) => result.status === "rejected").reason.status, 409);
+  const approval = results.find((result) => result.status === "fulfilled").value;
+  assert.match(approval.ownerId, /^guest_[0-9a-f-]{36}$/);
+  assert.equal(approval.email, "Artist@example.test");
+  assert.equal(approval.message, "Welcome!");
+  assert.equal(approval.approvedAt.getTime(), now);
+  assert.deepEqual((await requests.findOne({ _id: request._id })).approval, approval);
+  assert.equal(await inbox.saveDraft(id, { message: "Changed after approval" }), false);
+  assert.equal(await db.collection("guest_accounts").countDocuments(), 0);
+  assert.equal(sends, 0);
+
+  await inbox.submit({ name: "Another", email: "another@example.test", context: "A request." });
+  const second = await requests.findOne({ email: "another@example.test" });
+  const racingRequests = {
+    async findOne(query) {
+      const saved = await requests.findOne(query);
+      await requests.updateOne(query, { $set: { draftMessage: "Changed while approving" } });
+      return saved;
+    },
+    updateOne: (...args) => requests.updateOne(...args),
+  };
+  const racingInbox = createInvitationRequests({ requests: racingRequests, logger: { error() {} } });
+  await assert.rejects(racingInbox.approve(second._id.toString()), { status: 409 });
+  assert.equal((await requests.findOne({ _id: second._id })).approval, undefined);
+});
+
 test("request intake, notification retry, and private review use isolated MongoDB", {
   skip: !process.env.TEST_MONGO_URI, timeout: 15000,
 }, async (t) => {

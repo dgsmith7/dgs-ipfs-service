@@ -1,10 +1,9 @@
 import { createHash, randomBytes } from "node:crypto";
 import { isGuestOwnerId } from "./guest-provisioner.js";
 import { ensureGuestIndexes } from "./guest-auth.js";
+import { invitationLifetimeMs } from "./guest-invitations.js";
 import { validInvitationEmail } from "./invitation-requests.js";
 import { hashPassword, passwordMatches, validPassword } from "./password-credentials.js";
-
-const invitationLifetimeMs = 7 * 24 * 60 * 60 * 1000;
 
 export class GuestRegistrationError extends Error {
   constructor(message, code) {
@@ -35,8 +34,13 @@ export async function createGuestRegistration({ guests, provisionGuest, clock = 
     if (!guest || !isGuestOwnerId(guest._id) || guest.ownerId !== guest._id ||
         typeof guest.approvalRequestId !== "string" || !/^[a-f0-9]{24}$/.test(guest.approvalRequestId) ||
         !validInvitationEmail(guest.email) ||
-        !(guest.approvedAt instanceof Date) || !(guest.invitationExpiresAt instanceof Date) ||
-        guest.invitationExpiresAt.getTime() - guest.approvedAt.getTime() > invitationLifetimeMs) {
+        !(guest.approvedAt instanceof Date) || !(guest.invitationIssuedAt instanceof Date) ||
+        !(guest.invitationExpiresAt instanceof Date) ||
+        !Number.isFinite(guest.approvedAt.getTime()) || !Number.isFinite(guest.invitationIssuedAt.getTime()) ||
+        !Number.isFinite(guest.invitationExpiresAt.getTime()) ||
+        guest.approvedAt > guest.invitationIssuedAt || guest.invitationIssuedAt > now ||
+        guest.invitationExpiresAt <= guest.invitationIssuedAt ||
+        guest.invitationExpiresAt.getTime() - guest.invitationIssuedAt.getTime() > invitationLifetimeMs) {
       throw invalidInvitation();
     }
     if (guest.status === "invited") {
@@ -45,6 +49,7 @@ export async function createGuestRegistration({ guests, provisionGuest, clock = 
         guest = await guests.findOneAndUpdate({
           _id: guest._id, status: "invited", invitationHash,
           ownerId: guest.ownerId, email: guest.email, approvalRequestId: guest.approvalRequestId, approvedAt: guest.approvedAt,
+          invitationIssuedAt: guest.invitationIssuedAt,
           invitationExpiresAt: { $gt: new Date(clock()), $eq: guest.invitationExpiresAt },
         }, {
           $set: { status: "provisioning", emailKey: guest.email.toLowerCase(), password: passwordHash },
@@ -67,6 +72,7 @@ export async function createGuestRegistration({ guests, provisionGuest, clock = 
       _id: guest._id, status: "provisioning", invitationHash,
       ownerId: guest.ownerId, email: guest.email, emailKey: guest.email.toLowerCase(), "password.hash": guest.password.hash,
       approvalRequestId: guest.approvalRequestId, approvedAt: guest.approvedAt,
+      invitationIssuedAt: guest.invitationIssuedAt,
       invitationExpiresAt: { $gt: activatedAt, $eq: guest.invitationExpiresAt },
     }, {
       $set: {

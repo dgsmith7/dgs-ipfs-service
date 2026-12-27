@@ -62,7 +62,8 @@ test("guest registration and login require an approved invitation and use separa
   const ownerId = `guest_${randomUUID()}`;
   await guests.insertOne({
     _id: ownerId, ownerId, email: "Artist@example.test", approvalRequestId: "123456789012345678901234",
-    approvedAt: new Date(now), invitationExpiresAt: new Date(now + 7 * 24 * 60 * 60 * 1000),
+    approvedAt: new Date(now), invitationIssuedAt: new Date(now),
+    invitationExpiresAt: new Date(now + 7 * 24 * 60 * 60 * 1000),
     invitationHash: createHash("sha256").update(token).digest("hex"), status: "invited",
   });
   assert.equal((await post("/guest/register", { invitation: token, password: "short" })).status, 400);
@@ -101,7 +102,8 @@ test("guest registration and login require an approved invitation and use separa
   const otherToken = randomBytes(32).toString("base64url");
   await guests.insertOne({
     _id: anotherId, ownerId: anotherId, email: "artist@example.test", approvalRequestId: "abcdefabcdefabcdefabcdef",
-    approvedAt: new Date(now), invitationExpiresAt: new Date(now + 7 * 24 * 60 * 60 * 1000),
+    approvedAt: new Date(now), invitationIssuedAt: new Date(now),
+    invitationExpiresAt: new Date(now + 7 * 24 * 60 * 60 * 1000),
     invitationHash: createHash("sha256").update(otherToken).digest("hex"), status: "invited",
   });
   assert.equal((await post("/guest/register", { invitation: otherToken, password })).status, 409);

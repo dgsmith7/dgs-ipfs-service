@@ -13,6 +13,7 @@ function digest(value) {
 export async function ensureGuestIndexes(guests) {
   await guests.createIndex({ emailKey: 1 }, { unique: true, partialFilterExpression: { emailKey: { $type: "string" } } });
   await guests.createIndex({ invitationHash: 1 }, { unique: true, partialFilterExpression: { invitationHash: { $type: "string" } } });
+  await guests.createIndex({ approvalRequestId: 1 }, { unique: true, partialFilterExpression: { approvalRequestId: { $type: "string" } } });
 }
 
 export async function createGuestAuth({ guests, sessions, clock = Date.now }) {

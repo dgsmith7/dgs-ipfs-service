@@ -16,7 +16,7 @@ document.getElementById("guest-logout").addEventListener("click", async (event) 
   try {
     const response = await fetch("/guest/logout", { method: "POST" });
     if (!response.ok) throw new Error("Logout unavailable");
-    location.assign("/guest-login.html");
+    location.assign("/");
   } catch {
     result.textContent = "Could not sign out. Please try again.";
     button.disabled = false;
