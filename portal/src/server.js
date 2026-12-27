@@ -6,6 +6,8 @@ import { portalMongoConfig } from "./mongo-config.js";
 import { createNodeMonitor, createStorageMonitor } from "./storage-monitor.js";
 import { createInvitationRequests } from "./invitation-requests.js";
 import { createInvitationMailer } from "./invitation-mail.js";
+import { createInvitationDelivery } from "./invitation-delivery.js";
+import { createGuestInvitationIssuer } from "./guest-invitations.js";
 import { createGuestAuth } from "./guest-auth.js";
 import { createGuestRegistration } from "./guest-registration.js";
 import { createGuestProvisioner } from "./guest-provisioner.js";
@@ -20,12 +22,17 @@ const enabled = process.env.PORTAL_AUTH_ENABLED ?? "false";
 if (!["true", "false"].includes(enabled)) throw new Error("PORTAL_AUTH_ENABLED must be true or false");
 const requestsEnabled = process.env.PORTAL_REQUESTS_ENABLED ?? "false";
 const guestsEnabled = process.env.PORTAL_GUESTS_ENABLED ?? "false";
+const deliveryEnabled = process.env.PORTAL_DELIVERY_ENABLED ?? "false";
 const trustProxy = process.env.PORTAL_REQUESTS_TRUST_PROXY ?? "false";
 if (!["true", "false"].includes(requestsEnabled)) throw new Error("PORTAL_REQUESTS_ENABLED must be true or false");
 if (!["true", "false"].includes(guestsEnabled)) throw new Error("PORTAL_GUESTS_ENABLED must be true or false");
+if (!["true", "false"].includes(deliveryEnabled)) throw new Error("PORTAL_DELIVERY_ENABLED must be true or false");
 if (!["true", "false"].includes(trustProxy)) throw new Error("PORTAL_REQUESTS_TRUST_PROXY must be true or false");
 if (requestsEnabled === "true" && enabled !== "true") throw new Error("Invitation requests require administrator authentication");
 if (guestsEnabled === "true" && enabled !== "true") throw new Error("Guest access requires administrator authentication");
+if (deliveryEnabled === "true" && (requestsEnabled !== "true" || guestsEnabled !== "true")) {
+  throw new Error("Invitation delivery requires invitation requests and guest access");
+}
 let mongo;
 let key;
 let adminAuth;
@@ -33,6 +40,7 @@ let storageMonitor;
 let nodeMonitor;
 let invitationRequests;
 let invitationMailer;
+let invitationDelivery;
 let notificationTimer;
 let guestAuth;
 let guestRegistration;
@@ -62,7 +70,7 @@ if (enabled === "true") {
     const requests = db.collection("invitation_requests");
     await requests.createIndex({ notification: 1, createdAt: 1, _id: 1 });
     invitationRequests = createInvitationRequests({
-      requests, sendNotification: () => invitationMailer.send(), logger: console,
+      requests, guests: db.collection("guest_accounts"), sendNotification: () => invitationMailer.send(), logger: console,
     });
   }
   if (guestsEnabled === "true") {
@@ -86,6 +94,16 @@ if (enabled === "true") {
     guestManagement = createGuestManagement({
       guests, api: createGuestManagementClient({ apiReadyUrl, token: managementToken }),
     });
+    if (deliveryEnabled === "true") {
+      const requests = db.collection("invitation_requests");
+      const issueInvitation = await createGuestInvitationIssuer({ requests, guests });
+      invitationDelivery = createInvitationDelivery({
+        requests, guests, issueInvitation, logger: console,
+        sendInvitation: (invitation) => invitationMailer.sendGuestInvitation(invitation, {
+          origin: process.env.PORTAL_AUTH_ORIGIN, isDevelopment,
+        }),
+      });
+    }
   }
 }
 const app = createApp({
@@ -95,6 +113,7 @@ const app = createApp({
   storageMonitor,
   nodeMonitor,
   invitationRequests,
+  invitationDelivery,
   guestAuth,
   guestRegistration,
   guestDashboard,

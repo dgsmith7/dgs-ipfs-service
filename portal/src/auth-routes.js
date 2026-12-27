@@ -161,11 +161,22 @@ export function createAuthRoutes({ auth, origin, isDevelopment, logger, storageM
     try {
       if (!await auth.session(getToken(req))) return res.status(401).json({ error: "Administrator session required" });
       if (!invitationDelivery) return res.status(503).json({ error: "Invitation delivery is not enabled" });
-      return res.json(await invitationDelivery(req.params.id));
+      return res.json(await invitationDelivery.send(req.params.id));
     } catch (error) {
       if (error instanceof InvitationDeliveryError) return res.status(error.status).json({ error: error.message });
       logger.error("Invitation delivery state could not be confirmed");
       return res.status(503).json({ error: "Delivery could not be confirmed; refresh the inbox before taking action" });
+    }
+  });
+  router.post("/admin/invitation-requests/:id/cancel", sameOrigin, async (req, res) => {
+    try {
+      if (!await auth.session(getToken(req))) return res.status(401).json({ error: "Administrator session required" });
+      if (!invitationDelivery) return res.status(503).json({ error: "Invitation delivery is not enabled" });
+      return res.json(await invitationDelivery.cancel(req.params.id));
+    } catch (error) {
+      if (error instanceof InvitationDeliveryError) return res.status(error.status).json({ error: error.message });
+      logger.error("Invitation cancellation state could not be confirmed");
+      return res.status(503).json({ error: "Cancellation could not be confirmed; refresh and retry." });
     }
   });
   router.put("/admin/invitation-requests/:id/draft", sameOrigin, requireJson, json({ limit: "12kb" }), async (req, res) => {
@@ -191,6 +202,7 @@ export function createAuthRoutes({ auth, origin, isDevelopment, logger, storageM
       if (!await invitationRequests.remove(req.params.id)) return res.status(404).json({ error: "Request not found" });
       return res.status(204).end();
     } catch (error) {
+      if (error instanceof InvitationRequestError) return res.status(error.status).json({ error: error.message });
       logger.error("Invitation request deletion failed", error);
       return res.status(503).json({ error: "Invitation request deletion unavailable" });
     }

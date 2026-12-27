@@ -46,7 +46,7 @@ export function createRequestLimiter({ clock = Date.now, windowMs = 60 * 60 * 10
   };
 }
 
-export function createInvitationRequests({ requests, sendNotification, logger, clock = Date.now }) {
+export function createInvitationRequests({ requests, guests, sendNotification, logger, clock = Date.now }) {
   let accepting = false;
   let sending = false;
 
@@ -124,8 +124,25 @@ export function createInvitationRequests({ requests, sendNotification, logger, c
 
   async function remove(id) {
     if (typeof id !== "string" || !/^[a-f\d]{24}$/i.test(id)) return false;
+    const _id = new ObjectId(id);
+    const request = await requests.findOne({ _id });
+    if (!request) return false;
+    if (["sending", "cancelling"].includes(request.approval?.deliveryStatus)) return false;
+    if (request.approval && request.approval.deliveryStatus !== "cancelled") {
+      const ownerId = request.approval.ownerId;
+      const active = guests && await guests.findOne({
+        _id: ownerId, ownerId, approvalRequestId: _id.toHexString(),
+        status: { $in: ["active", "holding", "held", "reactivating"] },
+      }, { projection: { _id: 1 } });
+      if (!active) {
+        throw new InvitationRequestError("Cancel the unused invitation before deleting this request.", 409);
+      }
+    }
     return (await requests.deleteOne({
-      _id: new ObjectId(id), "approval.deliveryStatus": { $ne: "sending" },
+      _id,
+      ...(request.approval
+        ? { "approval.ownerId": request.approval.ownerId, "approval.deliveryStatus": request.approval.deliveryStatus }
+        : { approval: { $exists: false } }),
     })).deletedCount === 1;
   }
 

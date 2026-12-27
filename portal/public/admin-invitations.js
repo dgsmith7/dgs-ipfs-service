@@ -87,11 +87,13 @@ async function loadInvitations() {
         accepted: "Invitation accepted by the mail server; delivery is not guaranteed.",
         uncertain: "Delivery could not be confirmed; the invitation may have been sent. Do not retry.",
         issue_failed: "No invitation was sent; issuance could not be completed.",
+        cancelling: "Cancellation is incomplete. Retry cancellation before taking other action.",
+        cancelled: "Invitation cancelled. The artist must submit a new request.",
       };
       approvalStatus.textContent = request.approval ?
         (statuses[request.approval.deliveryStatus] ?? "Approval status unavailable.") :
         (data.deliveryEnabled ? "Not approved." : "Invitation approval and sending are not enabled.");
-      if (request.approval?.deliveryError === "email_in_use") {
+      if (request.approval?.deliveryStatus === "issue_failed" && request.approval.deliveryError === "email_in_use") {
         approvalStatus.textContent = "No invitation was sent; this email already has an account or invitation.";
       }
       card.append(approvalStatus);
@@ -144,6 +146,32 @@ async function loadInvitations() {
         }
       });
       card.append(send);
+      if (data.deliveryEnabled && request.approval && request.approval.deliveryStatus !== "cancelled") {
+        const cancel = document.createElement("button");
+        cancel.type = "button";
+        cancel.textContent = request.approval.deliveryStatus === "cancelling" ? "Retry cancellation" : "Cancel invitation";
+        cancel.addEventListener("click", async () => {
+          if (!confirm("Cancel this unused invitation? The artist will need a new request and approval. Active accounts and pins will not be removed.")) return;
+          cancel.disabled = true;
+          approvalStatus.textContent = "Cancelling invitation...";
+          try {
+            const response = await fetch(`/admin/invitation-requests/${encodeURIComponent(request.id)}/cancel`, { method: "POST" });
+            if (!response.ok) {
+              const result = await response.json();
+              approvalStatus.textContent = result.error || "Cancellation could not be confirmed. Refresh and retry.";
+              return;
+            }
+            approvalStatus.textContent = statuses.cancelled;
+            send.hidden = true;
+            cancel.hidden = true;
+          } catch {
+            approvalStatus.textContent = "Cancellation could not be confirmed. Refresh and retry.";
+          } finally {
+            cancel.disabled = false;
+          }
+        });
+        card.append(cancel);
+      }
       const remove = document.createElement("button");
       remove.type = "button";
       remove.textContent = "Delete request";
@@ -154,7 +182,12 @@ async function loadInvitations() {
         remove.disabled = true;
         try {
           const deletion = await fetch(`/admin/invitation-requests/${encodeURIComponent(request.id)}`, { method: "DELETE" });
-          if (!deletion.ok) throw new Error("Deletion failed");
+          if (!deletion.ok) {
+            const result = await deletion.json();
+            inboxStatus.textContent = result.error || "Could not delete the request.";
+            remove.disabled = false;
+            return;
+          }
           await loadInvitations();
         } catch {
           inboxStatus.textContent = "Could not delete the request. Refresh the inbox to check its current state.";

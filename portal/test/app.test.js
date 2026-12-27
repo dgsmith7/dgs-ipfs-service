@@ -412,7 +412,7 @@ test("invitation inbox requires separate approval and send confirmations", async
 test("invitation delivery cannot be enabled without guest access and remains disabled by default", async (t) => {
   assert.throws(() => createApp({
     apiReadyUrl: "http://app:3000/health/ready", authOrigin: "http://localhost:3000",
-    adminAuth: {}, invitationRequests: {}, invitationDelivery: async () => {},
+    adminAuth: {}, invitationRequests: {}, invitationDelivery: { send() {}, cancel() {} },
   }), /requires administrator access, request intake, guest access, and the artist dashboard/);
   let approved = false;
   const { base } = await serve(t, async () => Response.json({ status: "ready" }), true, {
@@ -427,6 +427,54 @@ test("invitation delivery cannot be enabled without guest access and remains dis
   assert.equal(approved, false);
   const inbox = await fetch(`${base}/admin/invitation-requests`, { headers });
   assert.equal((await inbox.json()).deliveryEnabled, false);
+});
+
+test("invitation cancellation requires confirmation and reports the result", async (t) => {
+  const { base } = await serve(t, async () => Response.json({ status: "ready" }));
+  const script = await (await fetch(`${base}/admin-invitations.js`)).text();
+  function element() {
+    return {
+      children: [], textContent: "", disabled: false,
+      append(...items) { this.children.push(...items); },
+      replaceChildren() { this.children = []; },
+      addEventListener(_name, listener) { this.click = listener; },
+      setAttribute(name, value) { this[name] = value; },
+    };
+  }
+  const elements = new Map([
+    ["invitation-status", element()], ["invitation-list", element()], ["refresh-invitations", element()],
+  ]);
+  let confirmed = false;
+  let cancelled = false;
+  runInNewContext(script, {
+    document: {
+      getElementById: (id) => elements.get(id), createElement: () => element(),
+      createTextNode: (text) => ({ textContent: text }),
+    },
+    confirm: () => confirmed,
+    fetch: async (url, options = {}) => {
+      if (options.method === "POST") {
+        assert.match(url, /\/cancel$/);
+        cancelled = true;
+        return Response.json({ status: "cancelled" });
+      }
+      return Response.json({ deliveryEnabled: true, requests: [{
+        id: "0123456789abcdef01234567", name: "Artist", email: "artist@example.test",
+        context: "Hello", draftMessage: "", created: "2026-01-01T00:00:00Z", notification: "sent",
+        approval: { deliveryStatus: "uncertain" },
+      }] });
+    },
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  const card = elements.get("invitation-list").children[0];
+  const cancel = card.children.find((child) => child.textContent === "Cancel invitation");
+  await cancel.click();
+  assert.equal(cancelled, false);
+  confirmed = true;
+  await cancel.click();
+  assert.equal(cancelled, true);
+  assert.equal(cancel.hidden, true);
+  assert.match(card.children[9].textContent, /new request/);
 });
 
 test("node info page presents identity and bounded status without private metrics", async (t) => {

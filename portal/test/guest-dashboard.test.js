@@ -26,6 +26,20 @@ test("guest access cannot start without administrator authentication", () => {
   assert.match(result.stderr, /Guest access requires administrator authentication/);
 });
 
+test("invitation delivery cannot start without requests and guest access", () => {
+  for (const env of [
+    { PORTAL_DELIVERY_ENABLED: "true" },
+    { PORTAL_DELIVERY_ENABLED: "true", PORTAL_AUTH_ENABLED: "true", PORTAL_REQUESTS_ENABLED: "true" },
+    { PORTAL_DELIVERY_ENABLED: "yes" },
+  ]) {
+    const result = spawnSync(process.execPath, ["src/server.js"], {
+      cwd: new URL("..", import.meta.url), env: { PATH: process.env.PATH, ...env }, encoding: "utf8",
+    });
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /PORTAL_DELIVERY_ENABLED must be true or false|Invitation delivery requires invitation requests and guest access/);
+  }
+});
+
 test("dashboard client restricts delegation and validates API responses", async () => {
   const calls = [];
   const dashboard = createGuestDashboard({

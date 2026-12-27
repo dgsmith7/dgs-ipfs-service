@@ -26,7 +26,7 @@ test("only an approved request can create a single-use invitation", {
   let notifications = 0;
   let provisions = 0;
   const inbox = createInvitationRequests({
-    requests, clock: () => now, logger: { error() {} },
+    requests, guests, clock: () => now, logger: { error() {} },
     async sendNotification() { notifications++; },
   });
   const issue = await createGuestInvitationIssuer({ requests, guests, clock: () => now });
@@ -160,7 +160,7 @@ test("an explicitly approved invitation can be mailed and used for guest login",
   const requests = db.collection("invitation_requests");
   const guests = db.collection("guest_accounts");
   const sessions = db.collection("sessions");
-  const inbox = createInvitationRequests({ requests, logger: { error() {} } });
+  const inbox = createInvitationRequests({ requests, guests, logger: { error() {} } });
   const issue = await createGuestInvitationIssuer({ requests, guests });
   const auth = await createGuestAuth({ guests, sessions });
   const apiToken = "p".repeat(43);
@@ -184,7 +184,7 @@ test("an explicitly approved invitation can be mailed and used for guest login",
     async sendMail(mail) { delivered = mail; return { accepted: [mail.to] }; },
   }));
   const deliver = createInvitationDelivery({
-    requests, issueInvitation: issue, logger: { error() {} },
+    requests, guests, issueInvitation: issue, logger: { error() {} },
     sendInvitation: (invitation) => mailer.sendGuestInvitation(invitation, { origin }),
   });
   const app = createApp({
@@ -242,6 +242,27 @@ test("an explicitly approved invitation can be mailed and used for guest login",
   const me = await fetch(`${base}/guest/me`, { headers: { Cookie: cookie } });
   assert.deepEqual(await me.json(), { email: "artist@example.test" });
   assert.equal((await guests.findOne({ _id: approval.ownerId })).status, "active");
+  assert.equal((await adminPost("cancel", undefined, "")).status, 401);
+  assert.equal((await adminPost("cancel", undefined, adminCookie, "https://evil.example")).status, 403);
+  assert.equal((await adminPost("cancel")).status, 409);
+  assert.equal((await guests.findOne({ _id: approval.ownerId })).status, "active");
+
+  await inbox.submit({ name: "Other", email: "other@example.test", context: "Another request." });
+  const otherId = (await requests.findOne({ email: "other@example.test" }))._id.toString();
+  const otherPath = `${base}/admin/invitation-requests/${otherId}`;
+  assert.equal((await fetch(`${otherPath}/approve`, {
+    method: "POST", headers: { Origin: origin, Cookie: adminCookie, "Content-Type": "application/json" },
+    body: JSON.stringify({ email: "other@example.test", message: "" }),
+  })).status, 204);
+  assert.equal((await fetch(`${otherPath}/send`, {
+    method: "POST", headers: { Origin: origin, Cookie: adminCookie },
+  })).status, 200);
+  const otherLink = new URL(delivered.text.split("\n").find((line) => line.startsWith(`${origin}/guest-register.html#`)));
+  assert.equal((await fetch(otherPath, { method: "DELETE", headers: { Origin: origin, Cookie: adminCookie } })).status, 409);
+  const cancelled = await fetch(`${otherPath}/cancel`, { method: "POST", headers: { Origin: origin, Cookie: adminCookie } });
+  assert.deepEqual(await cancelled.json(), { status: "cancelled" });
+  assert.equal((await post("/guest/register", { invitation: otherLink.hash.slice(1), password })).status, 400);
+  assert.equal((await fetch(otherPath, { method: "DELETE", headers: { Origin: origin, Cookie: adminCookie } })).status, 204);
 });
 
 test("delivery failures and concurrent attempts do not cause automatic or duplicate sends", {
@@ -254,6 +275,7 @@ test("delivery failures and concurrent attempts do not cause automatic or duplic
   const db = client.db(`copilot_portal_test_${randomUUID().replaceAll("-", "")}`);
   t.after(async () => { await db.dropDatabase(); await client.close(); });
   const requests = db.collection("invitation_requests");
+  const guests = db.collection("guest_accounts");
   const inbox = createInvitationRequests({ requests, logger: { error() {} } });
   await inbox.submit({ name: "Artist", email: "artist@example.test", context: "A request." });
   const id = (await requests.findOne({}))._id.toString();
@@ -265,7 +287,7 @@ test("delivery failures and concurrent attempts do not cause automatic or duplic
   const wait = new Promise((resolve) => { release = resolve; });
   const logs = [];
   const deliver = createInvitationDelivery({
-    requests, logger: { error: (...args) => logs.push(args) },
+    requests, guests, logger: { error: (...args) => logs.push(args) },
     async issueInvitation() { return { invitation: "private token" }; },
     async sendInvitation() {
       sends++;
@@ -274,26 +296,27 @@ test("delivery failures and concurrent attempts do not cause automatic or duplic
       throw new Error("private SMTP diagnostic");
     },
   });
-  const first = deliver(id);
+  const first = deliver.send(id);
   await sending;
   assert.equal(await inbox.remove(id), false);
-  await assert.rejects(deliver(id), { status: 409 });
+  await assert.rejects(deliver.send(id), { status: 409 });
+  await assert.rejects(deliver.cancel(id), { status: 409, message: /in progress/ });
   release();
   await assert.rejects(first, { status: 503, message: /may have been sent/ });
   assert.equal(sends, 1);
   assert.equal((await inbox.list())[0].approval.deliveryStatus, "uncertain");
-  await assert.rejects(deliver(id), { status: 409 });
+  await assert.rejects(deliver.send(id), { status: 409 });
   assert.equal(JSON.stringify(logs).includes("private"), false);
 
   await inbox.submit({ name: "Other", email: "other@example.test", context: "Another request." });
   const secondId = (await requests.findOne({ email: "other@example.test" }))._id.toString();
   await inbox.approve(secondId);
   const blocked = createInvitationDelivery({
-    requests, logger: { error() {} },
+    requests, guests, logger: { error() {} },
     async issueInvitation() { throw new GuestInvitationError("Email already used", "email_in_use"); },
     async sendInvitation() { sends++; },
   });
-  await assert.rejects(blocked(secondId), { status: 409, message: /No invitation was sent/ });
+  await assert.rejects(blocked.send(secondId), { status: 409, message: /No invitation was sent/ });
   const second = (await inbox.list()).find((request) => request.id === secondId);
   assert.equal(second.approval.deliveryStatus, "issue_failed");
   assert.equal(second.approval.deliveryError, "email_in_use");
@@ -310,12 +333,162 @@ test("delivery failures and concurrent attempts do not cause automatic or duplic
     },
   };
   const interrupted = createInvitationDelivery({
-    requests: interruptedStore, logger: { error() {} },
+    requests: interruptedStore, guests, logger: { error() {} },
     async issueInvitation() { return { invitation: "private token" }; },
     async sendInvitation() { sends++; },
   });
-  await assert.rejects(interrupted(thirdId), /database response lost/);
+  await assert.rejects(interrupted.send(thirdId), /database response lost/);
   assert.equal((await inbox.list()).find((request) => request.id === thirdId).approval.deliveryStatus, "sending");
-  await assert.rejects(interrupted(thirdId), { status: 409 });
+  await assert.rejects(interrupted.send(thirdId), { status: 409 });
   assert.equal(sends, 2);
+});
+
+test("cancellation invalidates unused invitations and preserves active or unexpired registrations", {
+  skip: !process.env.TEST_MONGO_URI, timeout: 15000,
+}, async (t) => {
+  const uri = process.env.TEST_MONGO_URI;
+  if (!["127.0.0.1", "localhost"].includes(new URL(uri).hostname)) throw new Error("Test MongoDB must be isolated and local");
+  const client = new MongoClient(uri);
+  await client.connect();
+  const db = client.db(`copilot_portal_test_${randomUUID().replaceAll("-", "")}`);
+  t.after(async () => { await db.dropDatabase(); await client.close(); });
+  const requests = db.collection("invitation_requests");
+  const guests = db.collection("guest_accounts");
+  let now = Date.now();
+  const inbox = createInvitationRequests({ requests, guests, clock: () => now, logger: { error() {} } });
+  const issue = await createGuestInvitationIssuer({ requests, guests, clock: () => now });
+  const register = await createGuestRegistration({
+    guests, clock: () => now,
+    async provisionGuest(ownerId) { return { ownerId, capacityBytes: 250000000 }; },
+  });
+  const sent = new Map();
+  const delivery = createInvitationDelivery({
+    requests, guests, issueInvitation: issue, clock: () => now, logger: { error() {} },
+    async sendInvitation(invitation) { sent.set(invitation.email, invitation); },
+  });
+  const approved = async (email) => {
+    await inbox.submit({ name: "Artist", email, context: "A request." });
+    const request = await requests.find({ email }).sort({ _id: -1 }).limit(1).next();
+    const id = request._id.toHexString();
+    await inbox.approve(id);
+    return id;
+  };
+  const password = "a secure guest password";
+
+  const id = await approved("unused@example.test");
+  await delivery.send(id);
+  const invitation = sent.get("unused@example.test");
+  await assert.rejects(inbox.remove(id), { status: 409, message: /Cancel the unused invitation/ });
+  assert.deepEqual(await delivery.cancel(id), { status: "cancelled" });
+  assert.deepEqual(await delivery.cancel(id), { status: "cancelled" });
+  await assert.rejects(register(invitation.invitation, password), { code: "invalid_invitation" });
+  const cancelled = await guests.findOne({ _id: invitation.ownerId });
+  assert.equal(cancelled.status, "cancelled");
+  assert.equal(cancelled.invitationHash, undefined);
+  assert.equal(cancelled.emailKey, undefined);
+  assert.equal(await inbox.remove(id), true);
+  const replacement = await approved("unused@example.test");
+  await delivery.send(replacement);
+  assert.notEqual(sent.get("unused@example.test").ownerId, invitation.ownerId);
+
+  const activeId = await approved("active@example.test");
+  await delivery.send(activeId);
+  const activeInvitation = sent.get("active@example.test");
+  await register(activeInvitation.invitation, password);
+  await assert.rejects(delivery.cancel(activeId), { status: 409, message: /account is active/ });
+  assert.equal((await guests.findOne({ _id: activeInvitation.ownerId })).status, "active");
+  assert.equal((await requests.findOne({ "approval.ownerId": activeInvitation.ownerId })).approval.deliveryStatus, "accepted");
+  assert.equal(await inbox.remove(activeId), true);
+  assert.equal((await guests.findOne({ _id: activeInvitation.ownerId })).status, "active");
+
+  const pendingId = await approved("pending@example.test");
+  await delivery.send(pendingId);
+  const pendingInvitation = sent.get("pending@example.test");
+  const failingRegister = await createGuestRegistration({
+    guests, clock: () => now, async provisionGuest() { throw new Error("unavailable"); },
+  });
+  await assert.rejects(failingRegister(pendingInvitation.invitation, password), /unavailable/);
+  await assert.rejects(delivery.cancel(pendingId), { status: 409, message: /within its invitation period/ });
+  now += invitationLifetimeMs;
+  await delivery.cancel(pendingId);
+  const pending = await guests.findOne({ _id: pendingInvitation.ownerId });
+  assert.equal(pending.status, "cancelled");
+  assert.equal(pending.password, undefined);
+  assert.equal(pending.emailKey, undefined);
+  await delivery.send(await approved("pending@example.test"));
+
+  const racingId = await approved("racing@example.test");
+  await delivery.send(racingId);
+  const racingInvitation = sent.get("racing@example.test");
+  let release;
+  let started;
+  const provisioning = new Promise((resolve) => { started = resolve; });
+  const wait = new Promise((resolve) => { release = resolve; });
+  const slowRegister = await createGuestRegistration({
+    guests, clock: () => now,
+    async provisionGuest(ownerId) { started(); await wait; return { ownerId, capacityBytes: 250000000 }; },
+  });
+  const registration = slowRegister(racingInvitation.invitation, password);
+  await provisioning;
+  now += invitationLifetimeMs;
+  await delivery.cancel(racingId);
+  release();
+  await assert.rejects(registration, { code: "invalid_invitation" });
+  assert.equal((await guests.findOne({ _id: racingInvitation.ownerId })).status, "cancelled");
+});
+
+test("cancellation survives interrupted writes and blocks late invitation issuance", {
+  skip: !process.env.TEST_MONGO_URI, timeout: 15000,
+}, async (t) => {
+  const uri = process.env.TEST_MONGO_URI;
+  if (!["127.0.0.1", "localhost"].includes(new URL(uri).hostname)) throw new Error("Test MongoDB must be isolated and local");
+  const client = new MongoClient(uri);
+  await client.connect();
+  const db = client.db(`copilot_portal_test_${randomUUID().replaceAll("-", "")}`);
+  t.after(async () => { await db.dropDatabase(); await client.close(); });
+  const requests = db.collection("invitation_requests");
+  const guests = db.collection("guest_accounts");
+  const inbox = createInvitationRequests({ requests, logger: { error() {} } });
+  await inbox.submit({ name: "Artist", email: "late@example.test", context: "A request." });
+  const id = (await requests.findOne({}))._id.toHexString();
+  const approval = await inbox.approve(id);
+  let release;
+  let started;
+  const insertStarted = new Promise((resolve) => { started = resolve; });
+  const wait = new Promise((resolve) => { release = resolve; });
+  const delayedGuests = {
+    createIndex: (...args) => guests.createIndex(...args),
+    findOne: (...args) => guests.findOne(...args),
+    updateOne: (...args) => guests.updateOne(...args),
+    async insertOne(document) { started(); await wait; return guests.insertOne(document); },
+  };
+  const lateIssue = await createGuestInvitationIssuer({ requests, guests: delayedGuests });
+  const issuing = lateIssue(id);
+  await insertStarted;
+  const delivery = createInvitationDelivery({ requests, guests, logger: { error() {} } });
+  await delivery.cancel(id);
+  release();
+  await assert.rejects(issuing, { code: "already_issued" });
+  assert.equal((await guests.findOne({ _id: approval.ownerId })).status, "cancelled");
+
+  await inbox.submit({ name: "Other", email: "retry@example.test", context: "A request." });
+  const retryId = (await requests.findOne({ email: "retry@example.test" }))._id.toHexString();
+  await inbox.approve(retryId);
+  const issue = await createGuestInvitationIssuer({ requests, guests });
+  await issue(retryId);
+  let interrupted = true;
+  const flakyGuests = {
+    findOne: (...args) => guests.findOne(...args),
+    insertOne: (...args) => guests.insertOne(...args),
+    async updateOne(...args) {
+      const result = await guests.updateOne(...args);
+      if (interrupted) { interrupted = false; throw new Error("write response lost"); }
+      return result;
+    },
+  };
+  const recovering = createInvitationDelivery({ requests, guests: flakyGuests, logger: { error() {} } });
+  await assert.rejects(recovering.cancel(retryId), /write response lost/);
+  assert.equal((await inbox.list()).find((request) => request.id === retryId).approval.deliveryStatus, "cancelling");
+  assert.equal(await inbox.remove(retryId), false);
+  assert.deepEqual(await recovering.cancel(retryId), { status: "cancelled" });
 });
