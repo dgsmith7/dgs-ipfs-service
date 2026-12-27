@@ -1,10 +1,31 @@
-# Smitty's IPFS Pinning Service and API
+# Smitty's IPFS portal
 
-## New portal in development
+This repository contains the public website and the artist and administrator interfaces for Smitty's invitation-oriented IPFS pinning service. The separate [ipfs-node repository](https://github.com/dgsmith7/ipfs-node) contains the Kubo node, pinning API, gateway, and deployment configuration.
 
-The `portal/` directory contains the new public page, `/nodeinfo`, API examples, and a voluntary donation page. It preserves Smitty's branding; the node-info page publicly shows the node's peer ID and whether the new pinning API's readiness check succeeds. Administrator login, an invitation-request inbox, an artist dashboard, and guest-account controls are opt-in features under development. Guest access is disabled by default and invitation delivery is not enabled by the server. The original application remains unchanged.
+**Launch status:** the local preview is not a production deployment. Guest access is disabled by default, and invitation approval and delivery are not wired into the running server. Interrupted invitation and registration states need administrative resolution. Do not send real invitations or enable guest workflows until those features and the security, SMTP, origin-isolation, and backup/restore checks are complete.
 
-Run its tests from `portal/` with `npm test`. For local development, set `API_READY_URL` to the new API's readiness URL and run `npm run dev` from that directory. Development mode listens only on `127.0.0.1` and disables HTTPS upgrade headers so HTTP previews work in Safari. Use Node.js 22 or newer and install the portal's own dependencies with `npm ci`. Production should use `npm start` over HTTPS.
+## Project layout and development
+
+| Path | Purpose |
+| --- | --- |
+| `portal/public/` | Public HTML, browser scripts, and styles |
+| `portal/private/` | Session-protected dashboard pages; the optional Zelle image is ignored by Git |
+| `portal/src/` | Server, authentication, invitation, dashboard, and donation services |
+| `portal/test/` | Unit and optional isolated MongoDB integration tests |
+| `portal/Containerfile` | Portal image definition |
+| `public/images/smittys.png` | Brand image used by the portal and image build |
+
+Use Node.js 22 or newer. From this repository's root:
+
+```sh
+cd portal
+npm ci
+npm test
+```
+
+Tests requiring `TEST_MONGO_URI` are skipped when it is not configured. Use only an isolated local test database: integration tests create and delete temporary databases.
+
+For local development, set `API_READY_URL` to the pinning API's readiness URL and run `npm run dev` from `portal/`. Development mode listens only on `127.0.0.1` and disables HTTPS upgrade headers. Production uses `npm start` behind HTTPS. The public node-info page shows the peer ID and API readiness, not proof of content replication.
 
 To build the optional portal image from this repository's root, Docker BuildKit must be enabled:
 
@@ -13,9 +34,9 @@ docker build --build-context brand=./public/images \
   -f portal/Containerfile -t dgs-ipfs-portal:local ./portal
 ```
 
-The separate `ipfs-node` repository contains an opt-in Compose overlay for routing a distinct portal hostname to this image. Do not point the portal at the legacy Kubo RPC endpoint; it expects the new API's `/health/ready` endpoint and obtains the node's peer ID from `/health/node-info` on the same origin. If that API endpoint is not deployed or reachable, the page reports the identity as unavailable.
+The [ipfs-node repository](https://github.com/dgsmith7/ipfs-node) contains opt-in Compose overlays and operational instructions. Use a portal hostname distinct from the API/gateway hostname. Do not point the portal at Kubo RPC: it expects the pinning API's `/health/ready` endpoint and obtains the node's peer ID from `/health/node-info` on that API origin. If the endpoint is unreachable, the page reports the identity as unavailable.
 
-### Donations
+## Donations
 
 The public `/donate.html` page offers optional PayPal, Zelle, BTC on Bitcoin, and ETH on Ethereum mainnet or Arbitrum One. Donations do not buy storage, invitations, or availability. Each option shows "Details coming soon" until configured. No payment information is included by default.
 
@@ -24,6 +45,8 @@ Set any of `PORTAL_DONATION_PAYPAL` (an HTTPS `paypal.me` or `paypal.com` link),
 An optional Zelle QR image can be displayed without publishing a text contact. The QR itself may encode personal information such as the recipient's name and phone number; cropping the surrounding screenshot does not remove that information. Check the recipient and scan the code using the intended banking app before enabling it. An enrollment change may invalidate the QR.
 
 The portal reads `portal/private/zelle-qr.png` only when `PORTAL_DONATION_ZELLE_QR_ENABLED=true`; a missing file or one without the expected PNG structure prevents startup. This check does not verify the recipient or whether the QR can be scanned. The file is ignored by Git and excluded from the Docker build. For the optional Compose deployment, place the cropped PNG on the host, set `PORTAL_DONATION_ZELLE_QR_FILE` to its absolute path in the protected environment, and add the `ipfs-node` repository's `docker-compose.portal-zelle.yml` overlay after `docker-compose.portal.yml`. That overlay mounts the file read-only and explicitly enables the QR. Ensure the container user can read the file. Do not mount the original screenshot. The file and its encoded information become publicly accessible when enabled.
+
+## Administrator authentication and dashboard
 
 An interactive `npm run setup-admin` command is under development. It enrolls an authenticator and generates single-use recovery codes for an admin record in a separate portal database. It requires the existing cluster's `MONGO_HOST`, `MONGO_USERNAME`, `MONGO_PASSWORD`, and optionally `MONGO_AUTH_SOURCE` and `MONGO_REPLICA_SET`; `PORTAL_MONGO_DB` defaults to `smittys_portal`. `PORTAL_AUTH_KEY` must be a securely stored base64-encoded random 32-byte key, separate from the database, backed up securely, and retained for future authentication. The command refuses noninteractive terminals and refuses to replace an existing administrator. Keep the authenticator QR code, setup key, password, and recovery codes private.
 
@@ -48,7 +71,7 @@ The dashboard checks API readiness and displays logical pin quotas, Kubo reposit
 
 Storage and node metrics require a separate, revocable API token with **only** the `admin:storage:read` scope. An existing admin-scoped API token can create one by posting `{"name":"portal monitor","scopes":["admin:storage:read"]}` to the API's `/tokens` endpoint. The token is returned only once. Store it privately as `PORTAL_MONITOR_TOKEN` in the protected Compose environment; never put the bootstrap token there or expose either token to the browser. Do not share Compose configuration output containing interpolated secrets. The portal sends this monitoring token server-to-server to the origin of `API_READY_URL`; the Compose overlay uses the internal app address. Only trust that address and its network. If the token is unset, invalid, revoked, or the API cannot provide readings, the corresponding panel reports monitoring as unavailable. The auth overlay passes the token only to the portal; the public-only overlay does not.
 
-### Invitation requests
+## Invitation requests and artist accounts
 
 The public request form collects a name, email, and message about the requester and their connection to the owner. Requests appear in the session-protected administrator inbox and remain there until the administrator deletes them; database backups may retain deleted copies. Deletion is permanent in the live inbox and also deletes any saved personal-message draft, but does not revoke an invitation or account. The administrator can save or clear a draft message for a request; it is private and is not sent to anyone. Submitting, reviewing, or saving a draft does **not** approve a request or create an invitation or account.
 
@@ -83,78 +106,3 @@ Each saved request queues a generic email without the requester's details. The p
 Basic abuse controls allow at most three attempts per client and 30 total per hour, and intake stops at 500 retained requests until one is deleted. Limits are per running portal process and reset on restart; they are not a substitute for upstream abuse protection. Run exactly one portal instance. The Compose overlay relies on Caddy replacing the `X-Portal-Client-IP` header with the client's address: keep the portal off public ports and do not place an untrusted proxy in front of Caddy. Outside that topology, leave `PORTAL_REQUESTS_TRUST_PROXY` unset or `false` and configure a suitable trusted-proxy arrangement before enabling intake. Do not deploy this workflow until SMTP delivery, proxy behavior, backups, and security have been verified.
 
 **Do not enroll a production administrator or enable this overlay yet.** The functionality has only been tested against isolated services. Backups and restore must be verified before deployment; browser-based recovery and production invitation delivery are not implemented. A backup code permits a session but does not itself replace a lost authenticator. Preserve the authentication key securely outside the database: losing it prevents use of the enrolled authenticator, and changing it does not automatically re-encrypt existing secrets.
-
-## Overview
-
-This application provides a web portal for interacting with an IPFS node. Users can pin and unpin files, view their usage statistics, and manage their account through a secure authentication system with JWT. Administrators have additional control over user profiles and allowed users. It is built with Node.js, Express, MongoDB, and EJS for server-side rendering.
-
-At this time I am offering the service to friends and students for free, with an option for donations to help cover costs. I manage an invite-list to control access to the service, and memory limits for pinning so the node is not abused.
-
-Writing this service, along with standing up and configuring the node, then building and configuring the reverse-proxy authentication server for it, has been a magnificent project and amazing learning experience.
-
-## Features
-
-- User sign-up, login, and JWT-based authentication.
-- Pin files to an IPFS node and track storage usage.
-- View detailed profile and node statistics.
-- Admin dashboard for managing user accounts and allowed users.
-- API endpoints secured with API key authentication.
-
-## Prerequisites
-
-- A running IPFS node is required. The app makes API calls to the IPFS node; you may need to adjust the API endpoint URLs in the code (located in `/utils/util.js`) depending on your IPFS node's configuration.
-- Node.js (v14 or above) and npm installed.
-- MongoDB instance (local or cloud) for storing user and profile data.
-- Environment variables (e.g., via a `.env` file) for configuration:
-  - `MONGO_URI` – MongoDB connection string.
-  - `JWT_SECRET` and `JWT_REFRESH_SECRET` – secrets for token generation.
-  - `IPFS_TOKEN` – token for authenticating with your IPFS node.
-  - Other variables for email and external configurations.
-
-## Installation
-
-1. Clone the repository:
-   ```bash
-   git clone <repository-url>
-   ```
-2. Navigate to the project directory:
-   ```bash
-   cd /Users/dgsmith7/Documents/Computation/Code repos/dgs-ipfs-service
-   ```
-3. Install the dependencies:
-   ```bash
-   npm install
-   ```
-4. Create a `.env` file in the root directory and add your configuration tokens and endpoints. For example:
-   ```
-   MONGO_URI=mongodb://localhost:27017/your-db
-   JWT_SECRET=your_jwt_secret
-   JWT_REFRESH_SECRET=your_jwt_refresh_secret
-   IPFS_TOKEN=your_ipfs_token
-   NODE_ENV=development
-   PORT=3000
-   SMITTYS_EMAIL=your_email@example.com
-   ```
-
-## Running the App
-
-1. Ensure your IPFS node is running and accessible.
-2. Start your MongoDB instance, if not already running.
-3. Run the application:
-   ```bash
-   npm start
-   ```
-4. Open your web browser and navigate to `http://localhost:3000` to see the login page.
-
-## Additional Notes
-
-- **IPFS Node Configuration:**  
-  The application interacts with the IPFS node via HTTP API calls located in `/utils/util.js`. If your IPFS node runs on a different host or port than expected, update the API endpoint URLs accordingly.
-- **API Endpoints:**  
-  Details about available API endpoints (e.g., for pinning/unpinning files) are available in the API docs view of the app and the `/public/js/apidocsdata.js` file.
-- **Security & Environment:**  
-  The `NODE_ENV` variable is used to configure production settings (like secure cookies). Be sure to set it to `production` in your production environment.
-- **Development and Testing:**  
-  The app is configured with basic logging and error handling. Check the logs (stored in MongoDB via winston-mongodb) if you encounter issues.
-
-Enjoy using the service!
