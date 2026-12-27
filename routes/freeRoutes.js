@@ -30,8 +30,18 @@ router.get("/", async (req, res) => {
       if (payload) return res.redirect("/protected/profile");
     }
   } catch (error) {
-    res.clearCookie("token");
-    res.clearCookie("refreshToken");
+    res.clearCookie("token", {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      domain: "pin.dgs-creative.com",
+      sameSite: "lax",
+    });
+    res.clearCookie("refreshToken", {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      domain: "pin.dgs-creative.com",
+      sameSite: "lax",
+    });
   }
   res.redirect("/login");
 });
@@ -44,8 +54,18 @@ router.get("/login", async (req, res) => {
       if (payload) return res.redirect("/protected/profile");
     }
   } catch (error) {
-    res.clearCookie("token");
-    res.clearCookie("refreshToken");
+    res.clearCookie("token", {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      domain: "pin.dgs-creative.com",
+      sameSite: "lax",
+    });
+    res.clearCookie("refreshToken", {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      domain: "pin.dgs-creative.com",
+      sameSite: "lax",
+    });
   }
   res.render("login.ejs", { user: req.user });
 });
@@ -66,7 +86,7 @@ router.post("/login", async (req, res, next) => {
     const jwtRefreshSecret = process.env.JWT_REFRESH_SECRET;
     const token = jwt.sign(payload, jwtSecret, { expiresIn: "15m" });
     const refreshToken = jwt.sign(payload, jwtRefreshSecret, {
-      expiresIn: "7d",
+      expiresIn: "60m",
     });
     // Set both the refresh token and the access token as HTTP-only cookies
     res.cookie("refreshToken", refreshToken, {
@@ -104,13 +124,13 @@ router.post("/refresh-token", async (req, res) => {
     const newRefreshToken = jwt.sign(
       newPayload,
       process.env.JWT_REFRESH_SECRET,
-      { expiresIn: "7d" }
+      { expiresIn: "60m" }
     );
     // Update refresh token cookie
     res.cookie("refreshToken", newRefreshToken, {
       httpOnly: true,
       secure: process.env.NODE_ENV === "production",
-      //      domain: "pin.ds-creative.com", // or your correct domain lie localhost (or comment it out)
+      //      domain: "https://pin.dgs-creative.com", // or your correct domain lie localhost (or comment it out)
     });
     res.status(200).json({ token: newToken });
   } catch (err) {
@@ -201,7 +221,29 @@ router.get("/nodeinfo", async (req, res) => {
   }
 });
 
-router.get("/logout", signOut);
+router.get("/logout", async (req, res) => {
+  res.clearCookie("token", {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    domain:
+      process.env.NODE_ENV === "production"
+        ? "pin.dgs-creative.com"
+        : undefined,
+    sameSite: "lax",
+    path: "/",
+  });
+  res.clearCookie("refreshToken", {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    domain:
+      process.env.NODE_ENV === "production"
+        ? "pin.dgs-creative.com"
+        : undefined,
+    sameSite: "lax",
+    path: "/",
+  });
+  res.render("logout.ejs");
+});
 
 router.post("/mail", async (req, res) => {
   try {

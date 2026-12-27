@@ -1,0 +1,7 @@
+/node_modules
+.env
+.vscode
+/scratch
+nginx.conf
+Dockerfile
+docker-compose.yml

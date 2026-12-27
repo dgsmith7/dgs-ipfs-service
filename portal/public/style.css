@@ -1,0 +1,43 @@
+:root {
+  color-scheme: light;
+  font-family: "Trebuchet MS", Arial, sans-serif;
+  color: #24211a;
+  background: #e6b300;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; }
+.masthead { text-align: center; padding: 2rem 1rem 0; }
+.masthead img { width: min(100%, 560px); height: auto; }
+main { width: min(100% - 2rem, 800px); margin: 0 auto; }
+.intro { text-align: center; padding: 0 0 2rem; }
+.eyebrow { color: #9c2900; font-weight: bold; letter-spacing: 0.12em; text-transform: uppercase; }
+h1 { font-size: clamp(2rem, 5vw, 3.3rem); line-height: 1.1; }
+p { line-height: 1.6; }
+.status-card { padding: 1.5rem 2rem; background: #fffaf0; border: 3px solid #fc4000; border-radius: 0.6rem; }
+.status-card h2 { margin-top: 0; }
+#status { font-weight: bold; }
+.detail, .note { font-size: 0.95rem; }
+.note { margin: 2rem 0; }
+.masthead nav { margin-bottom: 1.5rem; }
+a { color: #752000; font-weight: bold; }
+a:focus-visible { outline: 3px solid #24211a; outline-offset: 3px; }
+.docs { background: #fffaf0; border: 3px solid #fc4000; border-radius: 0.6rem; padding: 1.5rem 2rem; margin-bottom: 2rem; overflow-wrap: anywhere; }
+.docs h1 { font-size: clamp(2rem, 5vw, 2.8rem); }
+.node-id { overflow-wrap: anywhere; }
+pre { overflow-x: auto; padding: 1rem; border-radius: 0.3rem; background: #24211a; color: #fffaf0; line-height: 1.5; }
+pre code { overflow-wrap: normal; }
+.language-selector { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.language-selector[hidden] { display: none; }
+.language-selector button { border: 2px solid #752000; border-radius: 0.3rem; padding: 0.4rem 0.8rem; background: #fffaf0; color: #752000; font: inherit; font-weight: bold; cursor: pointer; }
+.language-selector button[aria-pressed="true"] { background: #752000; color: #fffaf0; }
+.language-selector button:focus-visible { outline: 3px solid #24211a; outline-offset: 3px; }
+.dashboard-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 0.75rem; }
+.dashboard-metrics div { padding: 1rem; border: 1px solid #d5c9ad; border-radius: 0.3rem; }
+.dashboard-metrics dt { font-weight: bold; }
+.dashboard-metrics dd { margin: 0.5rem 0 0; }
+.docs input, .docs textarea { max-width: 100%; width: 100%; font: inherit; }
+.form-trap { position: absolute; left: -10000px; }
+.invitation-card { padding: 1rem; margin: 1rem 0; border: 1px solid #d5c9ad; border-radius: 0.3rem; }
+.invitation-card p { white-space: pre-wrap; overflow-wrap: anywhere; }
+footer { padding: 1.5rem; background: #24211a; color: #fffaf0; text-align: center; }

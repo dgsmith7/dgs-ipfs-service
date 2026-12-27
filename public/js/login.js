@@ -63,6 +63,8 @@ async function handleSignIn() {
       setTimeout(() => loginForm.classList.remove("shake"), 500);
       throw new Error("Failed to log in");
     }
+    document.querySelector("#load-message").innerHTML =
+      "Checking individual data";
     const response = await r.json();
     if (response.token) {
       localStorage.setItem("token", response.token);

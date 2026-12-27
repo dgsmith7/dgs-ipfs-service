@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Public information about Smitty's IPFS node.">
+  <title>Node info | Smitty's IPFS</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/status.js" defer></script>
+  <script src="/nodeinfo.js" defer></script>
+</head>
+<body>
+  <header class="masthead">
+    <a href="/" aria-label="Smitty's home"><img src="/brand/smittys.png" alt="Smitty's IPFS pinning service and API" width="560" height="285"></a>
+    <nav aria-label="Main navigation"><a href="/">Home</a> &middot; <a href="/api.html">API examples</a></nav>
+  </header>
+  <main>
+    <article class="docs">
+      <p class="eyebrow">Art &middot; IPFS &middot; Community</p>
+      <h1>About the node</h1>
+      <p>Smitty's is a privately operated IPFS node supporting generative art and other creative projects.
+        Pinning is available to a small community by invitation.</p>
+      <h2>Node identity</h2>
+      <p class="node-id" id="node-id" role="status">Checking node identity...</p>
+      <h2>Service status</h2>
+      <p id="status" role="status">Checking service status...</p>
+      <p class="detail">This checks the pinning API and its MongoDB and Kubo dependencies.
+        It does not verify individual content or independent copies.</p>
+      <noscript><p>Enable JavaScript to check node identity and service status.</p></noscript>
+      <p>Learn more about <a href="https://ipfs.tech/">IPFS</a>.</p>
+    </article>
+  </main>
+  <footer>Smitty's IPFS pinning service</footer>
+</body>
+</html>

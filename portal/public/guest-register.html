@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Accept invitation | Smitty's IPFS</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/guest-register.js" defer></script>
+</head>
+<body>
+  <header class="masthead">
+    <a href="/" aria-label="Smitty's home"><img src="/brand/smittys.png" alt="Smitty's IPFS pinning service and API" width="560" height="285"></a>
+    <nav aria-label="Main navigation"><a href="/">Home</a></nav>
+  </header>
+  <main>
+    <section class="docs">
+      <h1>Accept your invitation</h1>
+      <p>Your invitation is for the email address approved by Smitty. Choose a password of at least 14 characters.</p>
+      <form id="guest-register-form">
+        <p><label for="guest-password">Password</label><br><input id="guest-password" type="password" minlength="14" autocomplete="new-password" required></p>
+        <p><label for="guest-confirm">Confirm password</label><br><input id="guest-confirm" type="password" minlength="14" autocomplete="new-password" required></p>
+        <button type="submit">Create account</button>
+      </form>
+      <p id="guest-register-result" role="status"></p>
+      <p>If you already completed registration, <a href="/guest-login.html">sign in</a>.</p>
+      <noscript><p>JavaScript is required to accept an invitation.</p></noscript>
+    </section>
+  </main>
+  <footer>Smitty's IPFS pinning service</footer>
+</body>
+</html>

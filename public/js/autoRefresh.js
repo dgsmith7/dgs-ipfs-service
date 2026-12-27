@@ -1,6 +1,6 @@
 document.addEventListener("DOMContentLoaded", () => {
   // Refresh every 14 minutes (840000 ms) – adjust as needed
-  const REFRESH_INTERVAL = 840000;
+  const REFRESH_INTERVAL = 3540000;
 
   async function refreshToken() {
     try {

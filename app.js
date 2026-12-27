@@ -33,7 +33,7 @@ app.use(
 // Configure CORS – adjust origin as needed
 app.use(
   cors({
-    origin: "http://pin.dgs-creative.com", // update to your frontend domain if needed
+    origin: "https://pin.dgs-creative.com", // update to your frontend domain if needed
     credentials: true,
   })
 );
@@ -96,7 +96,7 @@ app.use(
 );
 app.use("/api", apiRoutes);
 
-// Schedule daily update at 8:00 am server time
+// Schedule daily update and restart at 8:00 am server time
 cron.schedule("0 8 * * *", () => {
   console.log("Running daily user volume update");
   updateUserVolumes();

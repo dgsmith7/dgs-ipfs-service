@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Administrator | Smitty's IPFS</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/logout.js" defer></script>
+  <script src="/status.js" defer></script>
+  <script src="/admin-dashboard.js" defer></script>
+  <script src="/admin-invitations.js" defer></script>
+</head>
+<body>
+  <header class="masthead">
+    <a href="/" aria-label="Smitty's home"><img src="/brand/smittys.png" alt="Smitty's IPFS pinning service and API" width="560" height="285"></a>
+  </header>
+  <main>
+    <section class="docs">
+      <h1>Administrator dashboard</h1>
+      <h2>Service</h2>
+      <p id="status" role="status">Checking service status...</p>
+      <h2>Storage</h2>
+      <p id="storage-status" role="status">Checking storage...</p>
+      <div id="storage-details" hidden>
+        <h3>Pin quotas</h3>
+        <dl class="dashboard-metrics">
+          <div><dt>My pins</dt><dd id="admin-quota"></dd></div>
+          <div><dt>All guest pins</dt><dd id="guest-quota"></dd></div>
+        </dl>
+        <h3>Kubo repository</h3>
+        <dl class="dashboard-metrics">
+          <div><dt>Repository size / configured target</dt><dd id="repository-size"></dd></div>
+        </dl>
+        <h3>Filesystem capacity</h3>
+        <dl class="dashboard-metrics">
+          <div><dt>Kubo volume</dt><dd id="volume-capacity"></dd></div>
+          <div><dt>Upload filesystem</dt><dd id="upload-capacity"></dd></div>
+        </dl>
+        <p class="detail">Quota usage is logical pin accounting. Filesystem usage is physical capacity unavailable to the service; it can differ from both quotas and the Kubo repository size. The repository target is not a hard disk limit.</p>
+      </div>
+      <p><button id="refresh-storage" type="button">Refresh storage</button></p>
+      <h2>Invitation requests</h2>
+      <p>Review requests and save a personal message draft here. Saving a draft does not approve the request or send an invitation; approval and sending are not available yet.</p>
+      <p id="invitation-status" role="status">Checking invitation requests...</p>
+      <div id="invitation-list"></div>
+      <p><button id="refresh-invitations" type="button">Refresh requests</button></p>
+      <h2>Account</h2>
+      <p>If you used a backup code because you lost your authenticator, keep your remaining codes safe. Administrator recovery requires the private server command; it is not available in this dashboard.</p>
+      <button id="logout" type="button">Sign out</button>
+      <p id="logout-result" role="status"></p>
+    </section>
+  </main>
+  <footer>Smitty's IPFS pinning service</footer>
+</body>
+</html>

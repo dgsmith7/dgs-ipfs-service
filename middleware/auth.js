@@ -19,7 +19,18 @@ const isAuthenticated = (req, res, next) => {
 
 // Clear authentication cookie and render logout page
 const signOut = (req, res) => {
-  res.clearCookie("token");
+  res.clearCookie("token", {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    domain: "pin.dgs-creative.com",
+    sameSite: "lax",
+  });
+  res.clearCookie("refreshToken", {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    domain: "pin.dgs-creative.com",
+    sameSite: "lax",
+  });
   res.render("logout.ejs");
 };
 

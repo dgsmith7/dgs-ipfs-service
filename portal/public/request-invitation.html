@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Request an invitation | Smitty's IPFS</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/request-invitation.js" defer></script>
+</head>
+<body>
+  <header class="masthead">
+    <a href="/" aria-label="Smitty's home"><img src="/brand/smittys.png" alt="Smitty's IPFS pinning service and API" width="560" height="285"></a>
+  </header>
+  <main>
+    <section class="docs">
+      <h1>Request an invitation</h1>
+      <p>Smitty's is a small, private service. Tell me a little about yourself; a request is not an invitation or a guarantee of access.</p>
+      <p>Your name, email, and message are kept for review until deleted. Please don't include passwords or other sensitive information.</p>
+      <form id="invitation-request">
+        <p><label for="request-name">Your name</label><br>
+          <input id="request-name" name="name" autocomplete="name" maxlength="100" required></p>
+        <p><label for="request-email">Email address</label><br>
+          <input id="request-email" name="email" type="email" autocomplete="email" maxlength="254" required></p>
+        <p><label for="request-context">Who are you, how might we know each other, and how might we help one another?</label><br>
+          <textarea id="request-context" name="context" rows="7" maxlength="2000" required></textarea></p>
+        <div class="form-trap" aria-hidden="true">
+          <label for="request-website">Leave this field empty</label>
+          <input id="request-website" name="website" tabindex="-1" autocomplete="off">
+        </div>
+        <button type="submit">Send request</button>
+      </form>
+      <p id="request-result" role="status"></p>
+      <noscript><p>JavaScript is required to send a request.</p></noscript>
+      <p><a href="/">Back to home</a></p>
+    </section>
+  </main>
+  <footer>Smitty's IPFS pinning service</footer>
+</body>
+</html>

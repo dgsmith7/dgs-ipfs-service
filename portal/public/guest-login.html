@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Artist login | Smitty's IPFS</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/guest-login.js" defer></script>
+</head>
+<body>
+  <header class="masthead">
+    <a href="/" aria-label="Smitty's home"><img src="/brand/smittys.png" alt="Smitty's IPFS pinning service and API" width="560" height="285"></a>
+    <nav aria-label="Main navigation"><a href="/">Home</a></nav>
+  </header>
+  <main>
+    <section class="docs">
+      <h1>Artist login</h1>
+      <form id="guest-login-form">
+        <p><label for="guest-email">Approved email</label><br><input id="guest-email" type="email" maxlength="254" autocomplete="username" required></p>
+        <p><label for="guest-password">Password</label><br><input id="guest-password" type="password" autocomplete="current-password" required></p>
+        <button type="submit">Sign in</button>
+      </form>
+      <p id="guest-login-result" role="status"></p>
+      <noscript><p>JavaScript is required to sign in.</p></noscript>
+    </section>
+  </main>
+  <footer>Smitty's IPFS pinning service</footer>
+</body>
+</html>

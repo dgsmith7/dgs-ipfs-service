@@ -38,7 +38,23 @@ export async function updateUserVolumes() {
       await profile.save();
     }
     console.log("User volume update complete.");
+    // Restart the IPFS node
+    restartIPFSNode();
   } catch (err) {
     console.error("Error updating user volumes:", err);
   }
+}
+
+// Function to restart the IPFS node
+export function restartIPFSNode() {
+  exec("systemctl restart ipfs", (error, stdout, stderr) => {
+    if (error) {
+      console.error("Error restarting IPFS node:", error.message);
+      return;
+    }
+    if (stderr) {
+      console.error("IPFS restart stderr:", stderr);
+    }
+    console.log("IPFS node restarted successfully:", stdout);
+  });
 }

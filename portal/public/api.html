@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Examples for Smitty's IPFS pinning API.">
+  <title>API examples | Smitty's IPFS</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/examples.js" defer></script>
+</head>
+<body>
+  <header class="masthead">
+    <a href="/" aria-label="Smitty's home"><img src="/brand/smittys.png" alt="Smitty's IPFS pinning service and API" width="560" height="285"></a>
+    <nav aria-label="Main navigation"><a href="/">Home</a> &middot; <a href="/nodeinfo">Node info</a></nav>
+  </header>
+  <main>
+    <article class="docs">
+      <p class="eyebrow">For developers</p>
+      <h1>Pinning API examples</h1>
+      <p>Access is invitation-only. Use an API token provisioned for your account.
+        Set <code>IPFS_API_URL</code> to <code>https://ipfs.dgs-creative.com</code> and
+        provide <code>IPFS_API_TOKEN</code> through your environment or secret manager.
+        Keep tokens out of source code and browser-side JavaScript.</p>
+      <p>These examples use the newer pinning API, not Kubo's private RPC API. The service and these
+        instructions are under development.</p>
+      <p>Run Node.js examples on a trusted server with Node.js 22 or newer, not in a browser.
+        Save each example as a <code>.mjs</code> file and run it with <code>node filename.mjs</code>.</p>
+      <p>Python examples use the <code>requests</code> package: install it with <code>python3 -m pip install requests</code>
+        in your Python environment, then save an example as a <code>.py</code> file and run it with Python 3.</p>
+      <noscript><p>Each section shows examples in order: cURL, Node.js, then Python.</p></noscript>
+
+      <h2>Pin an existing CID</h2>
+      <p>Replace <code>CID_TO_PIN</code> with the CID of content available on IPFS.</p>
+      <div class="code-examples">
+        <div class="language-selector" role="group" aria-label="Pin by CID example language" hidden>
+          <button type="button" aria-controls="cid-curl" aria-pressed="true">cURL</button>
+          <button type="button" aria-controls="cid-node" aria-pressed="false">Node.js</button>
+          <button type="button" aria-controls="cid-python" aria-pressed="false">Python</button>
+        </div>
+        <pre id="cid-curl"><code>curl --fail-with-body --silent --show-error \
+  -H "Authorization: Bearer $IPFS_API_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"cid":"CID_TO_PIN","name":"my-art"}' \
+  "$IPFS_API_URL/pins"</code></pre>
+        <pre id="cid-node"><code id="node-example">const api = process.env.IPFS_API_URL;
+const token = process.env.IPFS_API_TOKEN;
+if (!api || !token) throw new Error("Set IPFS_API_URL and IPFS_API_TOKEN");
+
+const response = await fetch(`${api}/pins`, {
+  method: "POST",
+  headers: {
+    Authorization: `Bearer ${token}`,
+    "Content-Type": "application/json",
+  },
+  body: JSON.stringify({ cid: "CID_TO_PIN", name: "my-art" }),
+});
+if (!response.ok) throw new Error(`Pin failed (${response.status}): ${await response.text()}`);
+console.log(await response.json());</code></pre>
+        <pre id="cid-python"><code id="python-cid-example">import os
+import requests
+
+api = os.environ["IPFS_API_URL"].rstrip("/")
+token = os.environ["IPFS_API_TOKEN"]
+response = requests.post(
+    f"{api}/pins",
+    headers={"Authorization": f"Bearer {token}"},
+    json={"cid": "CID_TO_PIN", "name": "my-art"},
+    timeout=(5, 300),
+)
+response.raise_for_status()
+print(response.json())</code></pre>
+      </div>
+      <h3>Pin response</h3>
+      <p>A successful request returns HTTP <code>202</code> and a JSON pin record. Save
+        <code>requestid</code> to inspect or remove it later. The CID identifies the content;
+        the request ID identifies your pin record. Pinning an already-pinned CID for your account
+        returns its existing record.</p>
+      <pre><code>{
+  "requestid": "8b27c174-6f9c-429f-91aa-9cf44d7b5e32",
+  "status": "pinned",
+  "cid": "bafy...example",
+  "name": "my-art",
+  "created": "2026-01-01T00:00:00.000Z"
+}</code></pre>
+
+      <h2>Upload and pin a file</h2>
+      <p>Replace the filename with a local file. Upload and pin-size limits apply.</p>
+      <div class="code-examples">
+        <div class="language-selector" role="group" aria-label="Upload example language" hidden>
+          <button type="button" aria-controls="upload-curl" aria-pressed="true">cURL</button>
+          <button type="button" aria-controls="upload-node" aria-pressed="false">Node.js</button>
+          <button type="button" aria-controls="upload-python" aria-pressed="false">Python</button>
+        </div>
+        <pre id="upload-curl"><code>curl --fail-with-body --silent --show-error \
+  -H "Authorization: Bearer $IPFS_API_TOKEN" \
+  -F "file=@art.html" -F "name=my-art" \
+  "$IPFS_API_URL/pins"</code></pre>
+        <pre id="upload-node"><code id="node-upload-example">import { openAsBlob } from "node:fs";
+
+const api = process.env.IPFS_API_URL;
+const token = process.env.IPFS_API_TOKEN;
+if (!api || !token) throw new Error("Set IPFS_API_URL and IPFS_API_TOKEN");
+
+const form = new FormData();
+form.append("file", await openAsBlob("art.html", { type: "text/html" }), "art.html");
+form.append("name", "my-art");
+const response = await fetch(`${api}/pins`, {
+  method: "POST",
+  headers: { Authorization: `Bearer ${token}` },
+  body: form,
+});
+if (!response.ok) throw new Error(`Upload failed (${response.status}): ${await response.text()}`);
+console.log(await response.json());</code></pre>
+        <pre id="upload-python"><code id="python-upload-example">import os
+import requests
+
+api = os.environ["IPFS_API_URL"].rstrip("/")
+token = os.environ["IPFS_API_TOKEN"]
+with open("art.html", "rb") as artwork:
+    response = requests.post(
+        f"{api}/pins",
+        headers={"Authorization": f"Bearer {token}"},
+        files={"file": ("art.html", artwork, "text/html")},
+        data={"name": "my-art"},
+        timeout=(5, 300),
+    )
+response.raise_for_status()
+print(response.json())</code></pre>
+      </div>
+      <h3>Upload response</h3>
+      <p>A successful upload also returns HTTP <code>202</code> and a pin record like the one above;
+        its <code>cid</code> is the uploaded content's CID. The upload example sends one file,
+        not a directory.</p>
+
+      <h2>List, inspect, and remove pins</h2>
+      <p>Replace <code>REQUEST_ID</code> with the <code>requestid</code> returned by the API.
+        Listing returns up to 100 pins per page for your account.</p>
+      <div class="code-examples">
+        <div class="language-selector" role="group" aria-label="Manage pins example language" hidden>
+          <button type="button" aria-controls="manage-curl" aria-pressed="true">cURL</button>
+          <button type="button" aria-controls="manage-node" aria-pressed="false">Node.js</button>
+          <button type="button" aria-controls="manage-python" aria-pressed="false">Python</button>
+        </div>
+        <pre id="manage-curl"><code>curl --fail-with-body --silent --show-error \
+  -H "Authorization: Bearer $IPFS_API_TOKEN" "$IPFS_API_URL/pins"
+
+curl --fail-with-body --silent --show-error \
+  -H "Authorization: Bearer $IPFS_API_TOKEN" "$IPFS_API_URL/pins/REQUEST_ID"
+
+curl --fail-with-body --silent --show-error -X DELETE \
+  -H "Authorization: Bearer $IPFS_API_TOKEN" "$IPFS_API_URL/pins/REQUEST_ID"</code></pre>
+
+        <pre id="manage-node"><code id="node-manage-example">const api = process.env.IPFS_API_URL;
+const token = process.env.IPFS_API_TOKEN;
+if (!api || !token) throw new Error("Set IPFS_API_URL and IPFS_API_TOKEN");
+
+async function request(path, method = "GET") {
+  const response = await fetch(`${api}${path}`, {
+    method,
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!response.ok) throw new Error(`Request failed (${response.status}): ${await response.text()}`);
+  return response.json();
+}
+
+console.log(await request("/pins"));
+console.log(await request("/pins/REQUEST_ID"));
+console.log(await request("/pins/REQUEST_ID", "DELETE"));</code></pre>
+        <pre id="manage-python"><code id="python-manage-example">import os
+import requests
+
+api = os.environ["IPFS_API_URL"].rstrip("/")
+token = os.environ["IPFS_API_TOKEN"]
+headers = {"Authorization": f"Bearer {token}"}
+
+for method, path in (
+    ("GET", "/pins"),
+    ("GET", "/pins/REQUEST_ID"),
+    ("DELETE", "/pins/REQUEST_ID"),
+):
+    response = requests.request(method, f"{api}{path}", headers=headers, timeout=(5, 300))
+    response.raise_for_status()
+    print(response.json())</code></pre>
+      </div>
+
+      <h3>List, inspect, and remove responses</h3>
+      <p>Listing returns HTTP <code>200</code>, with a per-page <code>count</code>,
+        <code>results</code> containing pin records, and a <code>next</code> cursor:</p>
+      <pre><code>{
+  "count": 1,
+  "results": [{
+    "requestid": "8b27c174-6f9c-429f-91aa-9cf44d7b5e32",
+    "status": "pinned",
+    "cid": "bafy...example",
+    "name": "my-art",
+    "created": "2026-01-01T00:00:00.000Z"
+  }],
+  "next": null
+}</code></pre>
+      <p>If <code>next</code> is not <code>null</code>, pass its exact value as the
+        <code>before</code> query parameter to retrieve the next page. Continue until it is
+        <code>null</code>. For example, after setting <code>NEXT_CURSOR</code> to that value:</p>
+      <pre><code>curl --fail-with-body --silent --show-error --get \
+  -H "Authorization: Bearer $IPFS_API_TOKEN" \
+  --data-urlencode "before=$NEXT_CURSOR" "$IPFS_API_URL/pins"</code></pre>
+      <p>Pages are ordered newest first, but are not a snapshot: pins can be added or removed
+        while you page through them. Inspecting one request returns HTTP <code>200</code>
+        and a pin record. Removing it returns HTTP <code>202</code> with:</p>
+      <pre><code>{
+  "requestid": "8b27c174-6f9c-429f-91aa-9cf44d7b5e32",
+  "status": "unpinned"
+}</code></pre>
+
+      <h2>Errors and interrupted requests</h2>
+      <p>API errors usually return JSON such as <code>{"error":"Pin request not found"}</code>.
+        Messages can vary; check the HTTP status rather than matching message text.</p>
+      <ul>
+        <li><code>400</code>: invalid input, such as a malformed CID, missing upload file, or invalid page cursor.</li>
+        <li><code>401</code>: the bearer token is missing, invalid, or revoked.</li>
+        <li><code>403</code>: the token lacks permission, or a write is refused because the account is inactive.</li>
+        <li><code>404</code>: the requested pin was not found for this account.</li>
+        <li><code>413</code>: an upload or pin exceeds a size, block-count, or available quota limit.</li>
+        <li><code>502</code>: the IPFS node could not complete a request.</li>
+        <li><code>503</code>: the service is busy or a storage safety check is unavailable or has reached a threshold.</li>
+        <li><code>500</code>: an unexpected server error.</li>
+      </ul>
+      <p>The cURL examples print error bodies and exit unsuccessfully on HTTP errors; add
+        <code>--include</code> to see response headers and status. Node.js throws an error
+        containing the status and response text. Python's <code>raise_for_status()</code>
+        raises an exception; inspect <code>response.text</code> if you need the response body.
+        Network errors and timeouts may have no HTTP response, and proxy errors may not be JSON.
+        Avoid logging tokens or sensitive response details.</p>
+      <p>If a request fails or its connection is interrupted, check your pin list before retrying:
+        an interrupted operation may complete during recovery. Pinning here is not a permanent-storage
+        guarantee; maintain independent copies and backups.</p>
+    </article>
+  </main>
+  <footer>Smitty's IPFS pinning service</footer>
+</body>
+</html>

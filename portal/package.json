@@ -1,0 +1,24 @@
+{
+  "name": "smittys-ipfs-portal",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "NODE_ENV=development node src/server.js",
+    "test": "node --test",
+    "setup-admin": "node src/setup-admin.js",
+    "recover-admin": "node src/setup-admin.js --recover"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "express": "^5.1.0",
+    "helmet": "^8.1.0",
+    "mongodb": "^8.0.0",
+    "nodemailer": "^11.4.0",
+    "otplib": "^13.6.0",
+    "qrcode-terminal": "^0.12.0"
+  }
+}
