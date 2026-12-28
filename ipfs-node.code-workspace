@@ -1,0 +1,11 @@
+{
+	"folders": [
+		{
+			"path": "../../ipfs-node"
+		},
+		{
+			"path": "."
+		}
+	],
+	"settings": {}
+}

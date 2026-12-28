@@ -626,12 +626,34 @@ test("documented Node.js upload and management examples send the intended reques
   assert.equal(Object.keys(calls[0].options.headers).length, 1);
 });
 
+test("documented directory example uploads relative paths with a bearer token", async (t) => {
+  const { base } = await serve(t, async () => Response.json({ status: "ready" }));
+  const html = await (await fetch(`${base}/api.html`)).text();
+  const example = html.match(/<code id="node-directory-example">([\s\S]*?)<\/code>/)?.[1];
+  assert.ok(example);
+  let captured;
+  await runInNewContext(`(async () => { ${example.replace('import { openAsBlob } from "node:fs";', "")} })()`, {
+    process: { env: { IPFS_API_URL: "https://example.test", IPFS_API_TOKEN: "test-token" } },
+    FormData,
+    openAsBlob: async (path) => new Blob([path]),
+    fetch: async (url, options) => {
+      captured = { url, options };
+      return Response.json({ status: "pinned" }, { status: 202 });
+    },
+    console: { log() {} },
+  });
+  assert.equal(captured.url, "https://example.test/pins/directory");
+  assert.equal(captured.options.headers.Authorization, "Bearer test-token");
+  assert.deepEqual(captured.options.body.getAll("files").map((file) => file.name), ["1.json", "7.json", "sub%2Fother.json"]);
+  assert.equal(captured.options.body.get("name"), "collection-metadata");
+});
+
 test("language buttons switch examples independently and preserve a no-script fallback", async (t) => {
   const { base } = await serve(t, async () => Response.json({ status: "ready" }));
   const html = await (await fetch(`${base}/api.html`)).text();
   const script = await (await fetch(`${base}/examples.js`)).text();
   const groups = [...html.matchAll(/<div class="code-examples">([\s\S]*?)<\/pre>\s*<\/div>/g)];
-  assert.equal(groups.length, 3);
+  assert.equal(groups.length, 4);
   const panels = new Map();
   const selectors = groups.map((match) => {
     assert.match(match[1], /class="language-selector"[^>]* hidden/);

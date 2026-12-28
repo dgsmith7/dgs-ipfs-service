@@ -133,6 +133,76 @@ print(response.json())</code></pre>
         its <code>cid</code> is the uploaded content's CID. The upload example sends one file,
         not a directory.</p>
 
+      <h2>Upload and pin a directory</h2>
+      <p>Send each file as a <code>files</code> part, with its UTF-8 percent-encoded path relative
+        to the directory in the part's filename. Encode literal <code>%</code> as <code>%25</code>.
+        The response is a single pin record whose <code>cid</code> is
+        the directory root. For example, use <code>ipfs://&lt;cid&gt;/7.json</code> to reference
+        <code>7.json</code>. Save the root CID and <code>requestid</code>.</p>
+      <div class="code-examples">
+        <div class="language-selector" role="group" aria-label="Directory upload example language" hidden>
+          <button type="button" aria-controls="directory-curl" aria-pressed="true">cURL</button>
+          <button type="button" aria-controls="directory-node" aria-pressed="false">Node.js</button>
+          <button type="button" aria-controls="directory-python" aria-pressed="false">Python</button>
+        </div>
+        <pre id="directory-curl"><code>curl --fail-with-body --silent --show-error \
+  -H "Authorization: Bearer $IPFS_API_TOKEN" \
+  -F 'files=@metadata/1.json;filename=1.json' \
+  -F 'files=@metadata/7.json;filename=7.json' \
+  -F 'files=@metadata/sub/other.json;filename=sub%2Fother.json' \
+  -F 'name=collection-metadata' \
+  "$IPFS_API_URL/pins/directory"</code></pre>
+        <pre id="directory-node"><code id="node-directory-example">import { openAsBlob } from "node:fs";
+
+const api = process.env.IPFS_API_URL;
+const token = process.env.IPFS_API_TOKEN;
+if (!api || !token) throw new Error("Set IPFS_API_URL and IPFS_API_TOKEN");
+const form = new FormData();
+for (const path of ["1.json", "7.json", "sub/other.json"]) {
+  form.append("files", await openAsBlob(`metadata/${path}`), encodeURIComponent(path));
+}
+form.append("name", "collection-metadata");
+const response = await fetch(`${api}/pins/directory`, {
+  method: "POST",
+  headers: { Authorization: `Bearer ${token}` },
+  body: form,
+});
+if (!response.ok) throw new Error(`Upload failed (${response.status}): ${await response.text()}`);
+console.log(await response.json());</code></pre>
+        <pre id="directory-python"><code>import os
+from contextlib import ExitStack
+from urllib.parse import quote
+import requests
+
+api = os.environ["IPFS_API_URL"].rstrip("/")
+token = os.environ["IPFS_API_TOKEN"]
+with ExitStack() as stack:
+    paths = ["1.json", "7.json", "sub/other.json"]
+    files = [
+        ("files", (quote(path, safe=""), stack.enter_context(open(f"metadata/{path}", "rb"))))
+        for path in paths
+    ]
+    response = requests.post(
+        f"{api}/pins/directory",
+        headers={"Authorization": f"Bearer {token}"},
+        files=files,
+        data={"name": "collection-metadata"},
+        timeout=(5, 660),
+    )
+response.raise_for_status()
+print(response.json())</code></pre>
+      </div>
+      <p>Include 1–1,000 files, up to 100,000,000 bytes in total by default.
+        The encoded directory must also fit the pin-size, block-count, quota and disk limits.
+        Empty directories are not included. Paths must be relative and use <code>/</code>,
+        without drive prefixes, empty, <code>.</code> or <code>..</code> components, backslashes, control characters,
+        duplicates or file/directory conflicts. Paths are limited to 32 components, 255 UTF-8
+        bytes per component and 1,024 UTF-8 bytes overall.</p>
+      <p>The directory is one pin; unpinning it removes that pin's protection for its files.
+        Metadata references do not automatically pin images or other artwork. IPFS content is public.
+        Changing a file, filename or path changes the immutable root CID. If a connection is lost,
+        the request may still complete; inspect your pin records before retrying.</p>
+
       <h2>List, inspect, and remove pins</h2>
       <p>Replace <code>REQUEST_ID</code> with the <code>requestid</code> returned by the API.
         Listing returns up to 100 pins per page for your account.</p>
